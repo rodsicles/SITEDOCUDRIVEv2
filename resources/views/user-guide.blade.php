@@ -283,7 +283,7 @@
     </ol>
     <div class="guide-tip"><i class="fas fa-lightbulb mr-1"></i> <strong>Tip:</strong>
         @if($isDeanOrSecretary)
-            Clear pending-review badges from the sidebar by finishing Approve/Reject actions on the pending pages.
+            The Teaching Guides and Exam Questionnaires badges clear as you open each new submission.
         @else
             Check notifications after uploading submissions so you catch approval results quickly.
         @endif
@@ -488,34 +488,19 @@
             Teaching Guides
         </h3>
     </div>
-    @if($isDeanOrSecretary)
-    <p class="guide-intro">Review faculty teaching guide submissions, approve valid files, or reject submissions that need revision.</p>
+    <p class="guide-intro">Teaching Guides open on a one-page <strong>Submission Board</strong>. Teaching Guides are submitted once per semester ("Whole semester"), so there are no Prelims / Midterms / Finals here.</p>
     <ol class="guide-steps">
-        <li>Click <strong>Teaching Guides</strong> in the sidebar. The badge shows new submissions you have not opened yet. Open a file to mark it Viewed, then use the yellow <strong>Leave a revision note</strong> button to say which part needs changes.</li>
-        <li>Filter by <strong>Status</strong> (pending, approved, rejected) and <strong>Semester</strong>, or search by title, subject, or faculty name.</li>
-        <li><strong>View</strong> or <strong>Download</strong> a submission before deciding.</li>
-        <li>Click <strong>Approve</strong> to publish the guide to the shared library and notify the uploader.</li>
-        <li>Click <strong>Reject</strong>, enter a required reason, and submit. The faculty member is notified to revise and re-upload.</li>
+        <li>Open <strong>Documents → Teaching Guides</strong>. Pick the semester at the top, then search for a course.</li>
+        <li>Each course has a <strong>TG · Teaching Guide</strong> box and an <strong>LB · Lab Manual</strong> box. A filled box shows its status (Submitted, Viewed, Needs revision, Revised) and the version and date.</li>
+        <li>Click <strong>+ Add file</strong> to upload straight into that course's TG or LB folder. Files go live right away.</li>
+        <li>Click a filled box to open the side panel: View, Download, Versions, revision notes and "Viewed by" history.</li>
+        @if($isFaculty)
+        <li>If a reviewer leaves a note, a <strong>Revision requested</strong> banner appears at the top. Click <strong>Upload revised version</strong>, then <strong>Mark addressed</strong> on each note.</li>
+        @else
+        <li>Use the amber <strong>Leave note</strong> button to say which part needs changes. The faculty member is notified. The sidebar <strong>Teaching Guides</strong> badge counts submissions you have not opened yet.</li>
+        @endif
     </ol>
-    @elseif($isCoordinator)
-    <p class="guide-intro">Upload and manage teaching guides for your program. You can also browse approved guides shared in your program.</p>
-    <ol class="guide-steps">
-        <li>Open <strong>Teaching Guides</strong> in the sidebar.</li>
-        <li>Use the upload form: enter a <strong>title</strong>, pick the <strong>school year, semester, and subject</strong>, select <strong>recipients</strong>, and attach PDF or Word files.</li>
-        <li>Browse the list of approved guides. Use <strong>View</strong> and <strong>Download</strong> to access files.</li>
-        <li>You may also upload through <strong>Documents → Teaching Guides</strong> using the same folder hierarchy.</li>
-    </ol>
-    @else
-    <p class="guide-intro">View approved teaching guides and track your own submissions through the Dean approval workflow.</p>
-    <ol class="guide-steps">
-        <li>Upload files from <strong>Documents → Teaching Guides</strong> (school year → semester → subject → TG/LB folder).</li>
-        <li>After upload, the file is <strong>Pending</strong> until the Dean approves it. A badge on the sidebar shows your pending count.</li>
-        <li>Open <strong>Teaching Guides</strong> to see pending items at the top and approved guides in the main list.</li>
-        <li>While pending, you can <strong>rename</strong> the submission title. If rejected, read the remarks, fix the file, and upload again (or delete rejected items).</li>
-        <li>Approved guides appear in the list with <strong>View</strong> and <strong>Download</strong>. The folder path under each title links back to Documents.</li>
-    </ol>
-    @endif
-    <div class="guide-tip"><i class="fas fa-lightbulb mr-1"></i> <strong>Tip:</strong> Only approved teaching guides are visible to the wider program library.</div>
+    <div class="guide-tip"><i class="fas fa-lightbulb mr-1"></i> <strong>Tip:</strong> Tick <strong>{{ $isFaculty ? 'My courses only' : 'With files only' }}</strong> to shorten the list.</div>
 </div>
 
 {{-- ===== EXAM QUESTIONNAIRES ===== --}}
@@ -530,32 +515,19 @@
             Exam Questionnaires
         </h3>
     </div>
-    @if($isDeanOrSecretary)
-    <p class="guide-intro">Review exam questionnaire submissions (TOQ, MCQ, and related types) before they are published.</p>
+    <p class="guide-intro">Exam Questionnaires open on the same <strong>Submission Board</strong>, one term at a time.</p>
     <ol class="guide-steps">
-        <li>Click <strong>Exam Questionnaires</strong> in the sidebar. The badge shows new submissions you have not opened yet. Open a file, then use <strong>Leave a revision note</strong> (e.g. "Part II, item 5: wrong answer key").</li>
-        <li>Use the compact toolbar: filter by <strong>Status</strong> and <strong>Exam Type</strong>, then search by title, subject, or faculty name beside those filters.</li>
-        <li><strong>View</strong> or <strong>Download</strong> each file, then <strong>Approve</strong> or <strong>Reject</strong> with remarks.</li>
-        <li>Approved questionnaires become available in the shared library; rejected ones return to the uploader for correction.</li>
+        <li>Open <strong>Documents → Exam Questionnaires</strong> and pick the semester.</li>
+        <li>Choose the term tab: <strong>Prelims</strong>, <strong>Midterms</strong> or <strong>Finals</strong>. Each tab shows how many are submitted, and the page remembers your last tab.</li>
+        <li>Each course row has a <strong>TOS · Table of Specifications</strong> box and a <strong>TOQ · Table of Questions</strong> box for that term. Click <strong>+ Add file</strong> to upload directly there.</li>
+        <li>Click a filled box to open the side panel with the files, versions and revision notes.</li>
+        @if($isFaculty)
+        <li>When a <strong>Revision requested</strong> banner appears (e.g. "ITE107 · Prelims · TOQ — Part II, item 5: wrong answer key"), click <strong>Upload revised version</strong>, then mark the note addressed.</li>
+        @else
+        <li>Open the file to mark it Viewed, then use <strong>Leave note</strong> to point at the part that needs changes. There is no approve or reject step.</li>
+        @endif
     </ol>
-    @elseif($isCoordinator)
-    <p class="guide-intro">Upload and manage exam questionnaires for your program using the academic hierarchy.</p>
-    <ol class="guide-steps">
-        <li>Open <strong>Exam Questionnaires</strong> in the sidebar.</li>
-        <li>Complete the upload form with title, school year, semester, subject, exam type, recipients, and files.</li>
-        <li>Browse approved questionnaires with search and sort tools.</li>
-        <li>Alternatively, upload through <strong>Documents → Exam Questionnaires</strong> down to the correct assessment folder.</li>
-    </ol>
-    @else
-    <p class="guide-intro">View approved exam questionnaires and track your submissions through Dean approval.</p>
-    <ol class="guide-steps">
-        <li>Upload from <strong>Documents → Exam Questionnaires</strong> (school year → semester → subject → assessment type such as TOQ/MCQ).</li>
-        <li>New uploads are <strong>Pending</strong> until approved. Check the sidebar badge and the pending section on this page.</li>
-        <li>Rename pending submissions if needed. If rejected, review remarks and re-upload.</li>
-        <li>Approved items appear in the list with <strong>View</strong>, <strong>Download</strong>, and a link to their folder in Documents.</li>
-    </ol>
-    @endif
-    <div class="guide-tip"><i class="fas fa-lightbulb mr-1"></i> <strong>Tip:</strong> Label uploads with the correct course and term so reviewers can approve them faster.</div>
+    <div class="guide-tip"><i class="fas fa-lightbulb mr-1"></i> <strong>Tip:</strong> Dashed "+ Add file" boxes show at a glance what still needs to be uploaded.</div>
 </div>
 
 {{-- ===== ARCHIVES ===== --}}

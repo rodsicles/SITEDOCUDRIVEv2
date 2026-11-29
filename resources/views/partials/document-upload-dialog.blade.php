@@ -31,7 +31,7 @@
                     @endif
                 </fieldset>
                 <div class="form-group"><label for="guidedDocumentFiles" class="form-label">Choose files *</label><input type="file" id="guidedDocumentFiles" name="documents[]" class="form-control" multiple required><p class="text-xs mt-2">Up to 3 files, 10 MB each. Choose files of the selected type.</p></div>
-                <p id="guidedUploadApproval" class="text-xs" hidden>These files will follow the existing review and approval process.</p>
+                <p id="guidedUploadApproval" class="text-xs" hidden>These files go live right away. Reviewers are notified and may leave revision notes.</p>
             </form>
         </div>
         <div class="modal-footer destination-picker-footer">
@@ -154,13 +154,23 @@ document.addEventListener('DOMContentLoaded', () => {
         byId('guidedDocumentFiles').accept = ({pdf: '.pdf', word: '.doc,.docx', image: '.jpg,.jpeg,.png,.gif,.webp'})[byId('guidedDocumentType').value] || (selected?.academic ? '.pdf,.doc,.docx' : '.pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.webp');
     }
     byId('guidedDocumentType').addEventListener('change', updateAccept);
-    byId('openDocumentUpload').addEventListener('click', () => {
+    let returnUrl = null, opener = null;
+    function open(folderId, autoSelect) {
         previousOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
         modal.hidden = false; modal.classList.add('active'); showStep(!!selected);
         modal.querySelector('[data-upload-close]').focus();
-        if (!selected) browse(@json(isset($archiveYear) ? $selectedArchiveFolder?->folder_id : (isset($currentFolder) ? $currentFolder?->folder_id : null)), true);
+        if (!selected) browse(folderId, autoSelect);
+    }
+    byId('openDocumentUpload').addEventListener('click', () => {
+        returnUrl = null; opener = byId('openDocumentUpload');
+        open(@json(isset($archiveYear) ? $selectedArchiveFolder?->folder_id : (isset($currentFolder) ? $currentFolder?->folder_id : null)), true);
     });
-    function close() { if (busy) return; ++sequence; loading = false; modal.hidden = true; modal.classList.remove('active'); document.body.style.overflow = previousOverflow; byId('openDocumentUpload').focus(); }
+    // Submission Board cells open the dialog on their exact folder and return to the board after upload.
+    window.openDocumentUploadAt = (folderId, options = {}) => {
+        selected = null; returnUrl = options.returnUrl || null; opener = options.opener || null;
+        open(folderId, true);
+    };
+    function close() { if (busy) return; ++sequence; loading = false; modal.hidden = true; modal.classList.remove('active'); document.body.style.overflow = previousOverflow; (opener || byId('openDocumentUpload')).focus(); }
     modal.querySelectorAll('[data-upload-close]').forEach(item => item.addEventListener('click', close));
     modal.addEventListener('click', event => { if (event.target === modal) close(); });
     modal.addEventListener('keydown', event => {
@@ -210,7 +220,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!response.ok || !data.success) throw new Error(data.errors ? Object.values(data.errors).flat().join(' ') : data.message || 'Upload failed. Please try again.');
             shortcuts.recent = [selected.folder.id, ...shortcuts.recent.filter(id => id !== selected.folder.id)].slice(0, 10); save();
             byId('documentUploadStep').textContent = data.message || 'Upload complete.';
-            window.location.assign(selected.url);
+            window.location.assign(returnUrl || selected.url);
         } catch (e) { error(e.message === 'Failed to fetch' ? 'Connection interrupted. Check Documents before retrying to avoid uploading the same files twice.' : e.message); }
         finally { busy = false; submit.disabled = false; submit.textContent = 'Upload Files'; }
     });

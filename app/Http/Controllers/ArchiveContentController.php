@@ -57,7 +57,7 @@ class ArchiveContentController extends Controller
         abort_unless($this->archives->isUploadable($folder), 422, 'Choose a valid archive destination.');
         $validated = $this->validateDocumentUpload($request);
         if (!empty($validated['recipient_ids'])) {
-            $recipientIds = array_values(array_unique(array_map('intval', $validated['recipient_ids'])));
+            $recipientIds = array_values(array_unique(array_map(intval(...), $validated['recipient_ids'])));
             $eligible = User::query()->whereIn('id', $recipientIds)->where('status', 'Active')
                 ->whereHas('role', fn ($q) => $q->where('role_name', 'Faculty Employee'));
             if ($request->user()->isProgramCoordinator()) {

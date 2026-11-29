@@ -26,6 +26,11 @@
         $useCourseSelect = false;
         $customFoldersCategory = $folderTree->firstWhere('slug', \App\Models\Folder::CUSTOM_FOLDERS_SLUG);
         $isCustomFoldersTab = $activeTab === 'custom-folders';
+        // Teaching Guides / Exam Questionnaires always use the Submission Board (no folder view).
+        // Only document search/filter results fall back to the file list.
+        $boardTab = \App\Services\SubmissionBoardService::supportsTab($activeTab);
+        $showBoard = $boardTab && $browseMode === 'folder'
+            && collect(request()->except(['tab', 'sem', 'view', 'browse', 'page', 'folder']))->filter(fn ($v) => $v !== null && $v !== '')->isEmpty();
     @endphp
     <nav class="category-tabs" aria-label="Document categories">
         @foreach($folderTree as $category)
@@ -55,7 +60,7 @@
     @include('partials.documents-scopes')
 
     {{-- Breadcrumb Navigation (shown when inside a folder) --}}
-    @if(($browseMode ?? 'folder') === 'folder' && isset($currentFolder) && $currentFolder)
+    @if(($browseMode ?? 'folder') === 'folder' && isset($currentFolder) && $currentFolder && !$showBoard)
     <nav class="breadcrumb-nav" aria-label="Folder path">
         <a href="{{ route($docsRoute, ['tab' => $tab]) }}" class="breadcrumb-link">
             <i class="fas fa-home" aria-hidden="true"></i> All
@@ -177,7 +182,8 @@
         });
 
         $explorerLevels = [];
-        $skipExplorer = $isCustomFoldersTab && !(isset($currentFolder) && $currentFolder);
+        // Custom Folders root renders its own tiles; inside a custom folder only the files are shown.
+        $skipExplorer = $isCustomFoldersTab && (!(isset($currentFolder) && $currentFolder) || $isCustomSubfolder);
         if ($browseMode === 'folder' && $selectedCategory && ! $skipExplorer) {
             $inFolder = isset($currentFolder) && $currentFolder
                 && (int) $currentFolder->folder_id !== (int) $selectedCategory->folder_id;
@@ -204,6 +210,13 @@
         }
 
         $showScopedDocuments = in_array($browseMode, ['recent', 'favorites'], true);
+        // Old folder links (?folder=) open the board on that folder's semester, term and cell.
+        $boardFocus = $showBoard && isset($currentFolder) && $currentFolder
+            ? app(\App\Services\SubmissionBoardService::class)->focusFor($currentFolder, $breadcrumbs ?? [])
+            : ['semester' => null, 'term' => null, 'folder' => null];
+        $board = $showBoard
+            ? app(\App\Services\SubmissionBoardService::class)->build($documentViewer, $activeTab, $selectedCategory, $boardFocus['semester'] ?? request('sem'), $role)
+            : null;
         $scopedDocuments = $browseMode === 'favorites'
             ? collect($favoriteDocuments ?? [])->filter()
             : collect($recentDocuments ?? [])->filter();
@@ -223,8 +236,14 @@
                 'isScopedList' => true,
             ])
         </section>
+    @elseif($showBoard)
+        @include('partials.submission-board')
     @else
-    @include('partials.documents-command-strip')
+    @if($boardTab)
+    <div class="sboard-viewbar">
+        <a href="{{ route($docsRoute, ['tab' => $tab]) }}" class="btn btn-secondary btn-sm"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to board</a>
+    </div>
+    @endif
     @include('partials.folder-explorer')
 
     @if($isTgSemesterFolder)
@@ -358,7 +377,8 @@
             </div>
             @endif
         </div>
-        <div class="px-6 py-4">
+        {{-- Custom folders can't have subfolders, so this padded area stays hidden there. --}}
+        <div class="{{ ($isCustomSubfolder ?? false) ? 'hidden' : 'px-6 py-4' }}">
 
             {{-- Create Subfolder Form --}}
             @if($canUpload)
@@ -448,6 +468,75 @@
             @endif
 
         </div>
+    @elseif($isCustomFoldersTab && !isset($currentFolder))
+        {{-- CUSTOM FOLDERS ROOT: folder tiles with owner actions --}}
+        <section class="doc-folders doc-folders--custom" aria-label="Custom folders">
+            <div class="doc-folders__head">
+                <h3 class="doc-folders__label">Folders</h3>
+                @if($canUpload && $customFoldersCategory)
+                <button type="button" id="btnCreateCustomFolder" onclick="toggleCreateCustomFolder()" class="doc-searchbar__control doc-folders__create" aria-pressed="false">
+                    <i class="fas fa-plus" aria-hidden="true"></i> New folder
+                </button>
+                @endif
+            </div>
+            @if($canUpload && $customFoldersCategory)
+            <form id="createCustomFolderForm" class="hidden doc-folders__create-form" onsubmit="return false;">
+                @csrf
+                <input type="hidden" name="parent_id" value="{{ $customFoldersCategory->folder_id }}">
+                <label class="doc-searchbar__search">
+                    <span class="sr-only">Folder name</span>
+                    <input type="text" name="folder_name" placeholder="Folder name (max 13 characters)" required maxlength="13">
+                </label>
+                <button type="button" onclick="submitCreateCustomFolder()" class="btn btn-primary" id="customFolderSubmitBtn">Create</button>
+                <button type="button" onclick="toggleCreateCustomFolder()" class="btn btn-secondary">Cancel</button>
+                <span class="doc-folders__hint">Open a folder to upload files. Folders can't contain other folders.</span>
+            </form>
+            @endif
+            <div class="doc-folders__grid">
+                @forelse($displayFolders as $folder)
+                @php
+                    $ownsCustomFolder = (int) $folder->user_id === (int) auth()->id();
+                    $folderCount = (int) ($folder->documents_count ?? 0);
+                @endphp
+                <div class="doc-folder-tile-wrap">
+                    <a href="{{ route($docsRoute, ['tab' => $tab, 'folder' => $folder->folder_id]) }}" class="doc-folder-tile" title="{{ $folder->folder_name }}">
+                        <i class="{{ $folder->is_private ? 'fas fa-lock' : 'far fa-folder' }} doc-folder-tile__icon" aria-hidden="true"></i>
+                        <span class="doc-folder-tile__text">
+                            <span class="doc-folder-tile__name">{{ $folder->folder_name }}</span>
+                            <span class="doc-folder-tile__count">{{ $folderCount }} {{ $folderCount === 1 ? 'file' : 'files' }}{{ $folder->is_private ? ' · Private' : '' }}</span>
+                        </span>
+                    </a>
+                    @if($ownsCustomFolder)
+                    <div class="folder-card-action-wrap doc-folder-tile__menu">
+                        <button type="button" class="folder-card-actions-trigger" data-folder-actions-trigger="{{ $folder->folder_id }}"
+                                aria-label="Actions for {{ $folder->folder_name }}" aria-haspopup="menu" aria-expanded="false" aria-controls="folder-actions-{{ $folder->folder_id }}">
+                            <i class="fas fa-ellipsis-v" aria-hidden="true"></i>
+                        </button>
+                        <div id="folder-actions-{{ $folder->folder_id }}" class="folder-card-action-popover" data-folder-actions-popover="{{ $folder->folder_id }}" role="menu" hidden>
+                            @if(auth()->user()->isFaculty())
+                            <button type="button" class="folder-card-action-item folder-card-action-item--privacy" role="menuitem"
+                                    onclick="closeFolderActionPopovers();setFolderPrivacy({{ $folder->folder_id }},{{ $folder->is_private ? 'false' : 'true' }},@js($folder->folder_name))">
+                                <i class="fas {{ $folder->is_private ? 'fa-lock-open' : 'fa-lock' }}" aria-hidden="true"></i>
+                                <span>{{ $folder->is_private ? 'Make Public' : 'Make Private' }}</span>
+                            </button>
+                            @endif
+                            <button type="button" class="folder-card-action-item" role="menuitem"
+                                    onclick="closeFolderActionPopovers();openRenameFolderModal({{ $folder->folder_id }}, @js($folder->folder_name), @js($folder->color ?? '#028a0f'))">
+                                <i class="fas fa-pen" aria-hidden="true"></i><span>Rename</span>
+                            </button>
+                            <button type="button" class="folder-card-action-item folder-card-action-item--danger" role="menuitem"
+                                    onclick="closeFolderActionPopovers();deleteFolder({{ $folder->folder_id }}, @js($folder->folder_name))">
+                                <i class="fas fa-trash" aria-hidden="true"></i><span>Delete</span>
+                            </button>
+                        </div>
+                    </div>
+                    @endif
+                </div>
+                @empty
+                <p class="doc-folders__empty">No folders yet.{{ $canUpload ? ' Click New folder to create one.' : '' }}</p>
+                @endforelse
+            </div>
+        </section>
     @else
         {{-- FOLDER CARDS --}}
         @if($isCustomFoldersTab && !isset($currentFolder) && $canUpload && $customFoldersCategory)
@@ -550,17 +639,29 @@
         @endif
     @endif
 
+        @php
+            $customRootIdle = $isCustomFoldersTab && !isset($currentFolder)
+                && collect(request()->except(['tab', 'browse', 'page']))->filter(fn ($v) => $v !== null && $v !== '')->isEmpty();
+        @endphp
         @if($isLeafFolder)
             <section class="doc-current-files" aria-label="Documents in this folder">
+                @include('partials.documents-filter-panel', ['documentsRoute' => $docsRoute, 'hideScope' => $isCustomSubfolder ?? false])
+                @include('partials.documents-list-table', ['routePrefix' => $role, 'compactEmpty' => true, 'cleanActions' => $isCustomFoldersTab])
+            </section>
+        @elseif($customRootIdle)
+            <section class="doc-current-files" aria-label="Documents in custom folders">
                 @include('partials.documents-filter-panel', ['documentsRoute' => $docsRoute])
-                @include('partials.documents-list-table', ['routePrefix' => $role, 'compactEmpty' => true])
+                <div class="doc-select-folder">
+                    <p class="doc-select-folder__title">Select a folder to see its files</p>
+                    <p class="doc-select-folder__text">You can upload once you are inside a folder.</p>
+                </div>
             </section>
         @elseif(!($hideDocumentsList ?? false))
             <section class="doc-current-files" aria-label="Documents in this location">
                 @include('partials.documents-filter-panel', [
                     'documentsRoute' => $docsRoute,
                 ])
-                @include('partials.documents-list-table', ['routePrefix' => $role])
+                @include('partials.documents-list-table', ['routePrefix' => $role, 'cleanActions' => $isCustomFoldersTab])
             </section>
         @endif
     @endif

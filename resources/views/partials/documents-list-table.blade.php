@@ -15,6 +15,8 @@
     $compactEmpty = $compactEmpty ?? false;
     $documentRows = $isScopedList ? collect($documents) : $documents;
     $canMove = \Illuminate\Support\Facades\Route::has($routePrefix . '.documents.move');
+    // Custom folders use a cleaner row: type badge + text actions (View, Download, Versions, Rename, Delete).
+    $cleanActions = $cleanActions ?? false;
 @endphp
 
 <div class="documents-list-table-wrap">
@@ -49,6 +51,74 @@
                 default => $requestSubmission ? 'Requested document' : null,
             };
         @endphp
+        @if($cleanActions)
+        @php
+            $badge = match (true) {
+                in_array($extension, ['doc', 'docx'], true) => strtoupper($extension),
+                $extension === 'pdf' => 'PDF',
+                in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true) => 'IMG',
+                default => strtoupper($extension ?: 'FILE'),
+            };
+            $currentVersion = max(1, (int) ($document->version ?? 1));
+            $canVersion = $documentService->userCanVersionDocument($document, $user);
+            $versionData = [
+                'title' => $document->document_title,
+                'current' => $currentVersion,
+                'currentMeta' => optional($document->updated_at ?? $document->created_at)->format('M j, Y').' · '.$sizeLabel,
+                'viewUrl' => route($routePrefix . '.view-document', $document->document_id),
+                'downloadUrl' => route($routePrefix . '.download-document', $document->document_id),
+                'uploadUrl' => $canVersion && \Illuminate\Support\Facades\Route::has($routePrefix . '.documents.version') ? route($routePrefix . '.documents.version', $document->document_id) : null,
+                'previous' => $document->versions->map(fn ($v) => [
+                    'label' => 'v'.$v->version_number,
+                    'meta' => optional($v->created_at)->format('M j, Y').($v->note ? ' · '.$v->note : ''),
+                    'viewUrl' => route('document-versions.view', $v->id),
+                    'downloadUrl' => route('document-versions.download', $v->id),
+                ])->values(),
+            ];
+        @endphp
+        <tr class="doc-clean-row">
+            <td data-label="Document">
+                <div class="doc-clean-title">
+                    <span class="doc-type-badge">{{ $badge }}</span>
+                    <span class="doc-clean-title__text">
+                        <strong class="doc-title-text" id="doc-title-text-{{ $document->document_id }}">{{ $document->document_title }}</strong>
+                        @if($currentVersion > 1)<span class="doc-clean-title__version">v{{ $currentVersion }}</span>@endif
+                        @if(!empty($document->search_excerpt))
+                        <span class="doc-search-excerpt">{!! preg_replace('/('.preg_quote(request('search'), '/').')/iu', '<mark>$1</mark>', e($document->search_excerpt)) !!}</span>
+                        @endif
+                    </span>
+                </div>
+            </td>
+            <td data-label="Uploaded by">{{ $document->uploader ? ($document->uploader->employee->full_name ?? $document->uploader->username) : 'Unknown' }}</td>
+            <td data-label="Date">{{ optional($document->created_at)->format('M j, Y') }}</td>
+            <td data-label="Actions" class="doc-action-cell">
+                <div class="doc-text-actions" role="group" aria-label="Actions for {{ $document->document_title }}">
+                    <a href="{{ route($routePrefix . '.view-document', $document->document_id) }}" class="doc-text-action" target="_blank" rel="noopener noreferrer">View</a>
+                    <a href="{{ route($routePrefix . '.download-document', $document->document_id) }}" class="doc-text-action">Download</a>
+                    <button type="button" class="doc-text-action" data-doc-versions='@json($versionData)' aria-haspopup="dialog">Versions</button>
+                    @if($canRename)
+                    <button type="button" class="doc-text-action" onclick="openRenameDocumentModal({{ $document->document_id }}, @js($document->document_title))">Rename</button>
+                    @endif
+                    @if($canDelete)
+                    <form id="delete-doc-{{ $document->document_id }}" action="{{ route($routePrefix . '.delete-document', $document->document_id) }}" method="POST" class="m-0 inline-flex">
+                        @csrf @method('DELETE')
+                        <button type="button" class="doc-text-action doc-text-action--danger" title="Move to Recycle Bin" onclick="confirmDelete({{ $document->document_id }})">Delete</button>
+                    </form>
+                    @endif
+                    @if($canFavorite)
+                    <button type="button"
+                            class="doc-text-action doc-text-action--icon doc-favorite-btn {{ $isFavorited ? 'is-favorited' : '' }}"
+                            title="{{ $isFavorited ? 'Remove from favorites' : 'Add to favorites' }}"
+                            aria-label="{{ $isFavorited ? 'Unfavorite' : 'Favorite' }} {{ $document->document_title }}"
+                            data-favorite-url="{{ route($favoriteRoute, $document->document_id) }}"
+                            data-favorited="{{ $isFavorited ? '1' : '0' }}">
+                        <i class="{{ $isFavorited ? 'fas' : 'far' }} fa-star" aria-hidden="true"></i>
+                    </button>
+                    @endif
+                </div>
+            </td>
+        </tr>
+        @else
         <tr>
             <td data-label="Document">
                 <div class="doc-title-block">
@@ -117,6 +187,7 @@
                 </div>
             </td>
         </tr>
+        @endif
         @empty
         <tr>
             <td colspan="4" class="{{ $compactEmpty ? 'py-4' : 'py-10' }}">
@@ -154,6 +225,73 @@
 </div>
 
 @include('partials.rename-document-modal', ['routePrefix' => $routePrefix])
+
+@if($cleanActions)
+@once
+<dialog id="docVersionsModal" class="ui-dialog ui-dialog--versions" aria-labelledby="docVersionsTitle">
+    <div class="ui-dialog__form">
+        <header class="ui-dialog__head">
+            <div>
+                <h2 id="docVersionsTitle" class="ui-dialog__title">Versions</h2>
+                <p class="doc-versions__subtitle" data-versions-doc></p>
+            </div>
+            <button type="button" class="ui-dialog__close" data-versions-close aria-label="Close">&times;</button>
+        </header>
+        <div class="ui-dialog__body">
+            <ul class="doc-versions__list" data-versions-list></ul>
+            <form method="POST" enctype="multipart/form-data" class="doc-versions__upload" data-versions-form hidden>
+                @csrf
+                <h3 class="doc-versions__upload-title">Upload new version <span data-versions-next></span></h3>
+                <p class="doc-versions__help">The current file is kept in this history. Max 20 MB · PDF, Word or image.</p>
+                <label class="form-label" for="docVersionFile">New file *</label>
+                <input id="docVersionFile" type="file" name="file" class="form-control" required accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.gif,.webp">
+                <label class="form-label mt-3" for="docVersionNotes">What changed? <span class="text-xs">(optional)</span></label>
+                <input id="docVersionNotes" type="text" name="notes" class="form-control" maxlength="255" placeholder="e.g. Corrected dates on page 2">
+                <div class="doc-versions__upload-actions"><button type="submit" class="btn btn-primary">Upload version</button></div>
+            </form>
+        </div>
+    </div>
+</dialog>
+@push('scripts')
+<script>
+(function () {
+    const modal = document.getElementById('docVersionsModal');
+    if (!modal) return;
+    const list = modal.querySelector('[data-versions-list]');
+    const form = modal.querySelector('[data-versions-form]');
+    const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
+    const link = (label, href, newTab) => { const a = el('a', 'doc-text-action', label); a.href = href; if (newTab) { a.target = '_blank'; a.rel = 'noopener noreferrer'; } return a; };
+    function row(label, meta, viewUrl, downloadUrl, current) {
+        const item = el('li', 'doc-versions__item' + (current ? ' is-current' : ''));
+        const text = el('div', 'doc-versions__text');
+        const name = el('strong', '', label);
+        if (current) name.append(el('span', 'doc-versions__current', 'Current'));
+        text.append(name, el('small', '', meta));
+        const actions = el('div', 'doc-versions__actions');
+        actions.append(link('View', viewUrl, true), link('Download', downloadUrl));
+        item.append(text, actions);
+        return item;
+    }
+    document.addEventListener('click', event => {
+        const trigger = event.target.closest('[data-doc-versions]');
+        if (trigger) {
+            const data = JSON.parse(trigger.dataset.docVersions);
+            modal.querySelector('[data-versions-doc]').textContent = data.title;
+            list.replaceChildren(row('v' + data.current, data.currentMeta, data.viewUrl, data.downloadUrl, true),
+                ...data.previous.map(v => row(v.label, v.meta, v.viewUrl, v.downloadUrl, false)));
+            if (!data.previous.length) list.append(el('li', 'doc-versions__empty', 'No earlier versions yet.'));
+            form.hidden = !data.uploadUrl;
+            if (data.uploadUrl) { form.action = data.uploadUrl; form.reset(); modal.querySelector('[data-versions-next]').textContent = '(v' + (data.current + 1) + ')'; }
+            modal.showModal();
+            return;
+        }
+        if (event.target.closest('[data-versions-close]') || event.target === modal) modal.close();
+    });
+})();
+</script>
+@endpush
+@endonce
+@endif
 
 {{-- ── Copy Document Modal ──────────────────────────────────────────────── --}}
 <div id="copyDocumentModalBackdrop" class="copy-doc-modal-backdrop" aria-modal="true" role="dialog">

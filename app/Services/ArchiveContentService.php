@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
 
 class ArchiveContentService
 {
-    public function __construct(private AcademicHierarchyService $hierarchy) {}
+    public function __construct(private readonly AcademicHierarchyService $hierarchy) {}
 
     public function canAdd(User $user): bool
     {
@@ -76,7 +76,7 @@ class ArchiveContentService
                 try {
                     $this->folderOrFail($year, $folder->folder_id, $user);
                     return true;
-                } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                } catch (\Symfony\Component\HttpKernel\Exception\HttpException) {
                     return false;
                 }
             })->values();

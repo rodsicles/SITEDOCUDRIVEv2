@@ -14,32 +14,34 @@
     $showFilters = $activeCount > 0;
 @endphp
 
-<div class="card-header card-header--documents unified-doc-search">
-    <div class="unified-doc-search__main">
-        <form action="{{ route($documentsRoute) }}" method="GET" class="unified-doc-search__form" role="search">
-            <input type="hidden" name="tab" value="{{ $tab }}">
-            @if($folderFilter)<input type="hidden" name="folder" value="{{ $folderFilter }}">@endif
-            <label class="sr-only" for="documentUnifiedSearch">Search document titles and file contents</label>
-            <i class="fas fa-search" aria-hidden="true"></i>
-            <input id="documentUnifiedSearch" name="search" type="search" value="{{ $search }}" placeholder="Search titles, subjects, PDF and Word content…" maxlength="150">
-            <select name="scope" aria-label="Search scope">
-                <option value="folder" @selected($scope === 'folder')>Current folder + subfolders</option>
-                <option value="all" @selected($scope === 'all')>All accessible documents</option>
-                <option value="archives" @selected($scope === 'archives')>Archives</option>
-            </select>
-            <button type="submit" class="btn btn-primary">Search</button>
-        </form>
-        <button type="button" class="doc-filter-button {{ $showFilters ? 'is-active' : '' }}" id="docFilterToggle" aria-expanded="{{ $showFilters ? 'true' : 'false' }}" aria-controls="docAdvancedFilters">
-            <i class="fas fa-sliders-h" aria-hidden="true"></i> Advanced filters @if($activeCount)<span>{{ $activeCount }}</span>@endif
-        </button>
-        <select class="doc-clean-sort" aria-label="Sort documents" onchange="if(this.value) window.location=this.value">
-            <option value="">Sort</option>
-            @foreach(['date'=>'Newest','title'=>'Name','size'=>'Size','author'=>'Uploader'] as $value=>$label)
-                <option value="{{ route($documentsRoute, array_merge(request()->query(), ['sort'=>$value])) }}" @selected(request('sort', 'date') === $value)>{{ $label }}</option>
-            @endforeach
+<div class="doc-searchbar">
+    <form action="{{ route($documentsRoute) }}" method="GET" class="doc-searchbar__form" role="search">
+        <input type="hidden" name="tab" value="{{ $tab }}">
+        @if($folderFilter)<input type="hidden" name="folder" value="{{ $folderFilter }}">@endif
+        <label class="doc-searchbar__search">
+            <span class="sr-only">Search document titles and file contents</span>
+            <input id="documentUnifiedSearch" name="search" type="search" value="{{ $search }}" placeholder="Search documents" title="Searches titles, subjects, and PDF/Word content" maxlength="150">
+        </label>
+        @if($hideScope ?? false)
+        <input type="hidden" name="scope" value="folder">
+        @else
+        <select name="scope" class="doc-searchbar__control" aria-label="Search scope" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
+            <option value="folder" @selected($scope === 'folder')>This folder and subfolders</option>
+            <option value="all" @selected($scope === 'all')>All accessible documents</option>
+            <option value="archives" @selected($scope === 'archives')>Archives</option>
         </select>
-    </div>
-    <span class="badge badge-info">{{ $documents->total() }} {{ $documents->total() === 1 ? 'file' : 'files' }}</span>
+        @endif
+        <button type="submit" class="sr-only">Search</button>
+    </form>
+    <button type="button" class="doc-searchbar__control doc-searchbar__filters {{ $showFilters ? 'is-active' : '' }}" id="docFilterToggle" aria-expanded="{{ $showFilters ? 'true' : 'false' }}" aria-controls="docAdvancedFilters">
+        Filters @if($activeCount)<span class="doc-searchbar__badge">{{ $activeCount }}</span>@endif
+    </button>
+    <select class="doc-searchbar__control" aria-label="Sort documents" onchange="if(this.value) window.location=this.value">
+        @foreach(['date'=>'Newest first','title'=>'Name (A–Z)','size'=>'Largest first','author'=>'Uploader'] as $value=>$label)
+            <option value="{{ route($documentsRoute, array_merge(request()->query(), ['sort'=>$value])) }}" @selected(request('sort', 'date') === $value)>{{ $label }}</option>
+        @endforeach
+    </select>
+    <span class="doc-searchbar__count">{{ $documents->total() }} {{ $documents->total() === 1 ? 'file' : 'files' }}</span>
 </div>
 
 <div id="docAdvancedFilters" class="doc-advanced-filters {{ $showFilters ? '' : 'is-collapsed' }}">

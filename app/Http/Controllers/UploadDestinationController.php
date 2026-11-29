@@ -69,4 +69,22 @@ class UploadDestinationController extends Controller
             : $hierarchy->ensureSubjectWithEqStructure($semester, $request->subject);
         return response()->json(['id' => $folder->folder_id]);
     }
+
+    /** Submission Board "+" cell: ensure the course folders exist and return the exact TG/LB or term TOS/TOQ folder. */
+    public function slot(Request $request, FolderService $folders, AcademicHierarchyService $hierarchy)
+    {
+        $request->validate([
+            'term' => ['nullable', Rule::in(array_keys(AcademicHierarchyService::EQ_ASSESSMENT_FOLDERS))],
+            'kind' => 'required|in:tg,lb,tos,toq',
+        ]);
+        $subject = Folder::findOrFail($this->subject($request, $folders, $hierarchy)->getData()->id);
+        $isTg = $hierarchy->isTgSubjectFolder($subject);
+        abort_unless($isTg === in_array($request->kind, ['tg', 'lb'], true) && ($isTg || $request->filled('term')), 422);
+
+        $parent = $isTg ? $subject : $subject->children()->where('slug', 'like', '%-'.$request->term)->first();
+        $leaf = $parent?->children()->get()->first(fn (Folder $f) => strtolower(trim($f->folder_name)) === $request->kind);
+        abort_unless($leaf && $leaf->canBeViewedBy($request->user()), 404);
+
+        return response()->json(['id' => $leaf->folder_id]);
+    }
 }

@@ -40,7 +40,8 @@ class CatalogAndAuditUiTest extends TestCase
             ->assertSee('aria-expanded="true" aria-controls="auditAdvancedFilters"', false);
 
         $this->get(route('dean.documents'))->assertOk()
-            ->assertSee('Advanced filters')
+            ->assertSee('id="docFilterToggle"', false)
+            ->assertSee('Search documents')
             ->assertSee('class="doc-advanced-filters is-collapsed"', false);
     }
 }

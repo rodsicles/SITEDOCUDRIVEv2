@@ -499,7 +499,6 @@ class DocumentService
                     $examType,
                     $subject,
                     'approved',
-                    null,
                 );
 
                 $questionnaire->update(['original_filename' => DocumentNaming::uploadedFilename($file), 'reviewed_at' => null]);

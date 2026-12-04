@@ -182,7 +182,7 @@ class User extends Authenticatable
 
     /**
      * Dean, Secretary or Admin: day-to-day oversight across every program (Teacher's Load,
-     * course sections, document requests, announcements, Rejected Files, full activity log).
+     * course sections, document requests, announcements, full activity log).
      * Dean-only actions (analytics/activity resets, Recycle Bin permanent delete, Admin
      * accounts, Dean password requests) keep using isDean().
      */

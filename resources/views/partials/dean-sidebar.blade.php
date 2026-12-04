@@ -87,11 +87,6 @@
         <a href="{{ route('dean.recycle-bin.index') }}" class="menu-item {{ request()->routeIs('dean.recycle-bin.*') ? 'active' : '' }}">
             <i class="fas fa-recycle"></i> Recycle Bin
         </a>
-        @if(auth()->user()->hasOversightAccess())
-        <a href="{{ route('dean.rejected-files.index') }}" class="menu-item {{ request()->routeIs('dean.rejected-files.*') ? 'active' : '' }}">
-            <i class="fas fa-circle-xmark"></i> Rejected Files
-        </a>
-        @endif
         <a href="{{ route('dean.employees') }}" class="menu-item {{ request()->routeIs('dean.employees', 'dean.employee-profile', 'dean.edit-employee') ? 'active' : '' }}">
             <i class="fas fa-users"></i> Faculty Members
         </a>

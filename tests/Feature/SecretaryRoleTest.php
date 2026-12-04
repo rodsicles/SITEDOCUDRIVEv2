@@ -41,7 +41,7 @@ class SecretaryRoleTest extends TestCase
         $this->assertTrue($secretary->hasOversightAccess());
         $this->actingAs($secretary);
 
-        foreach (['teacher-loads.index', 'dean.rejected-files.index', 'dean.courses', 'dean.audit-trail', 'document-requests.index'] as $route) {
+        foreach (['teacher-loads.index','dean.courses', 'dean.audit-trail', 'document-requests.index'] as $route) {
             $this->get(route($route))->assertOk();
         }
         // The create route opens the feed composer instead of a separate page.

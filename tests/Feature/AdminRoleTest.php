@@ -7,7 +7,6 @@ use App\Models\Document;
 use App\Models\Employee;
 use App\Models\Folder;
 use App\Models\Role;
-use App\Models\TeachingGuide;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -49,7 +48,7 @@ class AdminRoleTest extends TestCase
     {
         $this->actingAs($this->makeAdmin());
 
-        foreach (['dean.employees', 'dean.courses', 'dean.recycle-bin.index', 'dean.rejected-files.index', 'dean.audit-trail', 'password-reset-requests.index', 'teacher-loads.index'] as $route) {
+        foreach (['dean.employees', 'dean.courses', 'dean.recycle-bin.index','dean.audit-trail', 'password-reset-requests.index', 'teacher-loads.index'] as $route) {
             $this->get(route($route))->assertOk();
         }
     }
@@ -75,7 +74,6 @@ class AdminRoleTest extends TestCase
         $this->actingAs($this->fixture('secretary'));
 
         $this->get(route('dean.backup'))->assertOk();
-        $this->get(route('dean.rejected-files.index'))->assertOk();
         $this->post(route('dean.store-admin'), [])->assertForbidden();
     }
 
@@ -151,18 +149,6 @@ class AdminRoleTest extends TestCase
         $this->assertTrue($public->canView($admin));
         $this->assertFalse($private->canView($admin));
         $this->assertSame([$public->document_id], Document::visibleTo($admin)->pluck('document_id')->all());
-    }
-
-    public function test_rejected_files_page_lists_rejected_submissions_for_oversight(): void
-    {
-        $faculty = $this->fixture('faculty');
-        $base = ['user_id' => $faculty->id, 'file_type' => 'pdf', 'semester' => '1st', 'academic_year' => '2026-2027'];
-        TeachingGuide::create($base + ['title' => 'Rejected syllabus', 'subject' => 'IT101', 'file_path' => 'teaching-guides/x.pdf', 'status' => 'rejected', 'remarks' => 'Missing outcomes']);
-        TeachingGuide::create($base + ['title' => 'Approved syllabus', 'subject' => 'IT102', 'file_path' => 'teaching-guides/y.pdf', 'status' => 'approved']);
-
-        $this->actingAs($this->makeAdmin())->get(route('dean.rejected-files.index'))
-            ->assertOk()->assertSee('Rejected syllabus')->assertSee('Missing outcomes')->assertDontSee('Approved syllabus');
-        $this->actingAs($faculty)->get(route('dean.rejected-files.index'))->assertForbidden();
     }
 
     public function test_audit_trail_filters_actions_by_admin(): void

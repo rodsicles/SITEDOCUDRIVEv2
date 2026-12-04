@@ -25,7 +25,7 @@
 
 @php
     $guideWelcomeSub = $isAdmin
-        ? 'As Admin you handle day-to-day oversight across all programs: faculty accounts, Course Catalog, Recycle Bin, Rejected Files, Activity Log, approvals, and password help. Backups, permanent deletes, school-year archiving, and Coordinator/Admin accounts stay with the Dean.'
+        ? 'As Admin you handle day-to-day oversight across all programs: faculty accounts, Course Catalog, Recycle Bin, Activity Log, approvals, and password help. Backups, permanent deletes, school-year archiving, and Coordinator/Admin accounts stay with the Dean.'
         : ($isDean
         ? 'This guide covers Dean tools: approvals, faculty oversight, documents, announcements, analytics, and archives. Follow the steps below for your dashboard.'
         : ($isCoordinator

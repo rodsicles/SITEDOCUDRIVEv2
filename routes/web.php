@@ -297,9 +297,6 @@ Route::middleware(['auth', 'no.back', 'role:Dean,Secretary,Admin'])->prefix('dea
     Route::delete('/recycle-bin/{id}', [RecycleBinController::class, 'forceDelete'])->middleware(['throttle:60,1', 'role:Dean,Secretary'])->name('recycle-bin.force-delete');
     Route::post('/recycle-bin/bulk-force-delete', [RecycleBinController::class, 'bulkForceDelete'])->middleware(['throttle:10,1', 'role:Dean,Secretary'])->name('recycle-bin.bulk-force-delete');
 
-    // Rejected Teaching Guides / Exam Questionnaires across all programs (Dean, Secretary, Admin oversight)
-    Route::get('/rejected-files', [\App\Http\Controllers\RejectedFilesController::class, 'index'])->name('rejected-files.index');
-
     // Folder Management - Rate Limited: 3 folders per hour
     Route::post('/folders', [FolderController::class, 'store'])->middleware('throttle:30,60')->name('folders.store');
     Route::patch('/folders/{folder}', [FolderController::class, 'update'])->middleware('throttle:30,60')->name('folders.update');

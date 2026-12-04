@@ -187,7 +187,7 @@
             <div class="card-header">
                 <div>
                     <h3 class="card-title">Create admin account</h3>
-                    <p class="employee-account-card__intro">Admins handle day-to-day oversight across all programs: faculty accounts, Course Catalog, Recycle Bin, Rejected Files, Activity Log, and password resets. Backups, permanent deletes, school-year archiving, and Coordinator/Admin accounts stay with the Dean.</p>
+                    <p class="employee-account-card__intro">Admins handle day-to-day oversight across all programs: faculty accounts, Course Catalog, Recycle Bin, Activity Log, and password resets. Backups, permanent deletes, school-year archiving, and Coordinator/Admin accounts stay with the Dean.</p>
                 </div>
             </div>
 

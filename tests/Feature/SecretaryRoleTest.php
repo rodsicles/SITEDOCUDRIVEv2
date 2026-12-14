@@ -24,13 +24,13 @@ class SecretaryRoleTest extends TestCase
         return User::where('username', $username)->with('employee')->firstOrFail();
     }
 
-    private function otherFaculty(): User
+    private function otherFaculty(string $program = 'BSIT'): User
     {
         $user = User::create([
             'role_id' => Role::idFor(Role::FACULTY), 'username' => 'faculty2', 'name' => 'Other Faculty',
             'password' => Hash::make('password123'), 'status' => 'Active', 'must_change_password' => false,
         ]);
-        Employee::create(['user_id' => $user->id, 'employee_no' => 'FAC-TEST-2', 'full_name' => 'Other Faculty', 'program' => 'BSIT', 'position' => 'Faculty Employee']);
+        Employee::create(['user_id' => $user->id, 'employee_no' => 'FAC-TEST-2', 'full_name' => 'Other Faculty', 'program' => $program, 'position' => 'Faculty Employee']);
 
         return $user->fresh();
     }
@@ -61,19 +61,22 @@ class SecretaryRoleTest extends TestCase
         $this->assertSame([\App\Models\Role::ADMIN], app(\App\Services\PasswordResetRequestService::class)->handlerRolesFor($this->user('dean')));
     }
 
-    public function test_faculty_can_request_only_from_the_secretary_with_general_category(): void
+    public function test_faculty_can_request_from_the_secretary_and_own_program_only_with_general_category(): void
     {
         $faculty = $this->user('faculty');
         $secretary = $this->user('secretary');
+        $otherProgram = collect(\App\Models\Program::codes())->first(fn ($code) => $code !== $faculty->employee->program);
+        $outsider = $this->otherFaculty($otherProgram);
         $this->actingAs($faculty);
 
-        $this->get(route('document-requests.index'))->assertOk()->assertSee('Request a document from the Secretary');
+        $this->get(route('document-requests.index'))->assertOk()->assertSee('Request a document')->assertSee("Dean's office");
         $people = $this->getJson(route('document-requests.recipients'))->assertOk()->json('people');
-        $this->assertSame([$secretary->id], array_column($people, 'id'));
+        $this->assertContains($secretary->id, array_column($people, 'id'));
+        $this->assertNotContains($outsider->id, array_column($people, 'id'));
 
         $this->post(route('document-requests.store'), [
             'title' => 'Certificate of employment', 'request_category' => 'general', 'document_type' => 'pdf',
-            'recipient_ids' => [$this->otherFaculty()->id],
+            'recipient_ids' => [$outsider->id],
         ])->assertSessionHasErrors('recipient_ids');
 
         $this->post(route('document-requests.store'), [

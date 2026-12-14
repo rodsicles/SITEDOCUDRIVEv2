@@ -62,9 +62,30 @@ class DocumentRequestFilingTest extends TestCase
         $person->update(['status' => 'Inactive']);
         $this->assertFalse(collect($this->getJson(route('document-requests.recipients'))->assertOk()->json('people'))->pluck('id')->contains($person->id));
 
-        // Faculty may request documents from the Secretary only.
-        $facultyPeople = collect($this->actingAs(User::where('username', 'faculty')->firstOrFail())->getJson(route('document-requests.recipients'))->assertOk()->json('people'));
-        $this->assertSame([User::where('username', 'secretary')->value('id')], $facultyPeople->pluck('id')->all());
+        // Faculty may request from faculty in their own program and from the Secretary, never other programs.
+        $faculty = User::where('username', 'faculty')->with('employee')->firstOrFail();
+        $facultyRole = User::where('username', 'faculty')->value('role_id');
+        $samePeer = User::factory()->create(['username' => 'same-program-peer', 'status' => 'Active', 'role_id' => $facultyRole]);
+        $samePeer->employee()->create(['employee_no' => 'PEER-TEST-001', 'full_name' => 'Same Program Peer', 'program' => $faculty->employee->program, 'position' => 'Faculty Employee', 'hire_date' => now()]);
+        $otherProgram = collect(\App\Models\Program::codes())->first(fn ($code) => $code !== $faculty->employee->program);
+        $otherPeer = User::factory()->create(['username' => 'other-program-peer', 'status' => 'Active', 'role_id' => $facultyRole]);
+        $otherPeer->employee()->create(['employee_no' => 'PEER-TEST-002', 'full_name' => 'Other Program Peer', 'program' => $otherProgram, 'position' => 'Faculty Employee', 'hire_date' => now()]);
+
+        $facultyPeople = collect($this->actingAs($faculty)->getJson(route('document-requests.recipients'))->assertOk()->json('people'));
+        $ids = $facultyPeople->pluck('id');
+        $this->assertTrue($ids->contains(User::where('username', 'secretary')->value('id')));
+        $this->assertTrue($ids->contains($samePeer->id));
+        $this->assertFalse($ids->contains($otherPeer->id));
+        $this->assertFalse($ids->contains($dean->id));
+        $this->assertFalse($ids->contains(User::where('username', 'coordinator')->value('id')));
+        $this->assertSame("Dean's office", $facultyPeople->firstWhere('id', User::where('username', 'secretary')->value('id'))['program']);
+
+        // The server rejects other-program faculty even if the form is tampered with.
+        $this->post(route('document-requests.store'), ['title' => 'Syllabus copy', 'document_type' => 'any', 'request_category' => 'general', 'recipient_ids' => [$otherPeer->id]])
+            ->assertSessionHasErrors('recipient_ids');
+        $this->post(route('document-requests.store'), ['title' => 'Syllabus copy', 'document_type' => 'any', 'request_category' => 'general', 'recipient_ids' => [$samePeer->id]])
+            ->assertSessionHasNoErrors();
+        $this->assertTrue(\App\Models\DocumentRequestRecipient::where('user_id', $samePeer->id)->exists());
     }
 
     public function test_recipient_refresh_honors_coordinator_home_and_extra_programs(): void

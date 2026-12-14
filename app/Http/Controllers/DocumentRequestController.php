@@ -80,7 +80,7 @@ class DocumentRequestController extends Controller
             'id' => $person->id,
             'name' => $person->employee?->full_name ?? $person->username,
             'username' => $person->username,
-            'program' => $person->employee?->program ?? 'No program',
+            'program' => $person->hasOversightAccess() ? "Dean's office" : ($person->employee?->program ?? 'No program'),
             'role' => $person->role?->role_name ?? 'Employee',
             'course_ids' => $person->assignedCourses->pluck('id')->values(),
         ])])->header('Cache-Control', 'private, no-store');
@@ -114,7 +114,7 @@ class DocumentRequestController extends Controller
         $recipientIds = collect($validated['recipient_ids'])->map(fn ($id) => (int) $id)->unique()->reject(fn ($id) => $id === (int) $request->user()->id);
         abort_if($recipientIds->isEmpty(), 422, 'Choose at least one other employee.');
 
-        // Faculty and Coordinators are limited to eligiblePeople() (Faculty: Secretaries only).
+        // Faculty and Coordinators are limited to eligiblePeople() (Faculty: own-program faculty + Secretaries).
         if ($request->user()->isProgramCoordinator() || $request->user()->isFaculty()) {
             $accessibleCount = app(\App\Services\DocumentRequestManagementService::class)
                 ->eligiblePeople($request->user())
@@ -122,13 +122,13 @@ class DocumentRequestController extends Controller
                 ->count();
             if ($accessibleCount !== $recipientIds->count()) {
                 throw ValidationException::withMessages(['recipient_ids' => $request->user()->isFaculty()
-                    ? 'Faculty can request documents from the Secretary only.'
+                    ? 'Faculty can request documents only from faculty in their own program or the Secretary.'
                     : 'Choose recipients from the programs you handle or the Secretary.']);
             }
         }
 
         if ($request->user()->isFaculty() && $validated['request_category'] !== 'general') {
-            throw ValidationException::withMessages(['request_category' => 'Requests to the Secretary use the General Document category.']);
+            throw ValidationException::withMessages(['request_category' => 'Faculty requests use the General Document category.']);
         }
 
         if ($validated['request_category'] === 'general') {

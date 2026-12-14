@@ -25,15 +25,24 @@ class DocumentRequestManagementService
 
     /**
      * Who the actor may send a request to:
-     * Faculty → active Secretaries only; Coordinator → their handled programs plus Secretaries;
+     * Faculty → Faculty Employees of their own program plus Secretaries (never other programs);
+     * Coordinator → their handled programs (home + Dean-assigned extra) plus Secretaries;
      * Dean/Secretary/Admin → every active account except themselves.
      */
     public function eligiblePeople(User $actor)
     {
         $isSecretary = fn ($q) => $q->whereHas('role', fn ($r) => $r->where('role_name', \App\Models\Role::SECRETARY));
+        $facultyProgram = $actor->isFaculty() ? trim((string) $actor->employee?->program) : '';
 
         return User::where('status', 'Active')->whereKeyNot($actor->id)->with(['employee', 'role'])
-            ->when($actor->isFaculty(), $isSecretary)
+            ->when($actor->isFaculty(), fn ($q) => $q->where(function ($scope) use ($isSecretary, $facultyProgram) {
+                $scope->where($isSecretary);
+                if ($facultyProgram !== '') {
+                    $scope->orWhere(fn ($same) => $same
+                        ->whereHas('role', fn ($r) => $r->where('role_name', \App\Models\Role::FACULTY))
+                        ->whereHas('employee', fn ($e) => $e->where('program', $facultyProgram)));
+                }
+            }))
             ->when($actor->isProgramCoordinator(), function ($q) use ($actor, $isSecretary) {
                 $programs = CoordinatorDepartment::requirePrograms($actor);
                 $q->where(fn ($scope) => $scope->whereHas('employee', fn ($e) => $e->whereIn('program', $programs))->orWhere($isSecretary));

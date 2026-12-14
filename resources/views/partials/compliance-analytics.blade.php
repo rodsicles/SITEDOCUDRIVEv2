@@ -50,6 +50,7 @@
         <span class="compliance__fresh" title="Figures are refreshed every 10 minutes">Updated {{ $c['generatedAt']->diffForHumans() }}</span>
     </div>
 
+    <div class="compliance-top">
     <form method="GET" action="{{ route($route) }}#compliance" class="compliance-filters" aria-label="Compliance filters">
         <label class="compliance-filters__field">
             <span>School year</span>
@@ -82,6 +83,63 @@
             <a href="{{ route($route) }}#compliance" class="btn btn-secondary btn-sm">Reset</a>
         </div>
     </form>
+    @if(!$isFaculty && $c['names'])
+    @php
+        $names = $c['names'];
+        $sections = \App\Services\ComplianceAnalyticsService::NAME_SECTIONS;
+    @endphp
+    <aside class="compliance-names" data-compliance-names aria-labelledby="compliance-names-heading">
+        <div class="compliance-names__head">
+            <h4 id="compliance-names-heading">Who submitted · S.Y. {{ $f['school_year'] }}–{{ $f['school_year'] + 1 }}</h4>
+            <a href="#compliance-list" class="compliance-names__all">See full list</a>
+        </div>
+        <div class="compliance-names__switch" role="group" aria-label="Semester">
+            @foreach(['1st' => '1st Sem', '2nd' => '2nd Sem'] as $sem => $label)
+                <button type="button" data-names-semester="{{ $sem }}" aria-pressed="{{ $names['defaultSemester'] === $sem ? 'true' : 'false' }}">{{ $label }}</button>
+            @endforeach
+        </div>
+        <div class="compliance-names__switch compliance-names__switch--terms" role="group" aria-label="Term or file">
+            @foreach($sections as $key => $label)
+                <button type="button" data-names-section="{{ $key }}" aria-pressed="{{ $names['defaultSection'] === $key ? 'true' : 'false' }}">{{ $label }}</button>
+            @endforeach
+        </div>
+        @foreach($names['semesters'] as $sem => $bySection)
+            @foreach($bySection as $section => $cols)
+            <div class="compliance-names__pane" data-names-pane="{{ $sem }}|{{ $section }}" @if($sem !== $names['defaultSemester'] || $section !== $names['defaultSection']) hidden @endif>
+                <p class="sr-only">{{ $sem }} Semester, {{ $sections[$section] }}</p>
+                @if($cols['submitted'] === [] && $cols['missing'] === [])
+                    <p class="compliance-chart__empty">No faculty in scope for this semester.</p>
+                @else
+                <div class="compliance-names__cols">
+                    @foreach(['submitted' => 'Submitted', 'missing' => 'Not submitted'] as $col => $heading)
+                    <div class="compliance-names__col compliance-names__col--{{ $col }}">
+                        <h5>{{ $heading }} ({{ count($cols[$col]) }})</h5>
+                        <ul>
+                            @forelse($cols[$col] as $p)
+                            <li>
+                                <span class="compliance-names__name">{{ $p['name'] }}</span>
+                                <span class="compliance-names__meta">{{ $p['program'] }}@if($p['noLoad']) · no load on file @endif</span>
+                                <span class="compliance-names__chips">
+                                    @foreach($p['done'] as $d)<span class="compliance-chip compliance-chip--done">{{ $d }} ✓</span>@endforeach
+                                    @foreach($p['missing'] as $m)<span class="compliance-chip compliance-chip--missing">missing {{ $m }}</span>@endforeach
+                                    @if($p['late'])<span class="compliance-chip compliance-chip--late">Late</span>@endif
+                                </span>
+                            </li>
+                            @empty
+                            <li class="compliance-names__none">None</li>
+                            @endforelse
+                        </ul>
+                    </div>
+                    @endforeach
+                </div>
+                @endif
+            </div>
+            @endforeach
+        @endforeach
+        <p class="compliance-note">A–Z, not a ranking. “No load on file” = checked by uploads because no finalized Teacher's Load exists.</p>
+    </aside>
+    @endif
+    </div>
 
     @if($t['required'] === 0)
         <div class="p-4">

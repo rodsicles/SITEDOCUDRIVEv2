@@ -143,6 +143,13 @@ if (document.querySelector('[data-compliance-chart]')) {
     });
 }
 
+// "Who submitted" names panel (Analytics)
+if (document.querySelector('[data-compliance-names]')) {
+    import('./compliance-names.js').catch(err => {
+        console.error('Failed to load compliance names panel:', err);
+    });
+}
+
 // Lazy load FullCalendar only if calendar element exists
 if (document.getElementById('calendar')) {
     import('./calendar-loader.js').catch(err => {

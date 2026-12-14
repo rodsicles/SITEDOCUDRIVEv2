@@ -78,6 +78,46 @@ class ComplianceAnalyticsTest extends TestCase
         ])->render();
     }
 
+    public function test_names_panel_lists_who_submitted_per_term_for_both_semesters_with_no_load_fallback(): void
+    {
+        $year = SchoolYear::active();
+        $faculty = $this->user('faculty');
+        $course = $this->load($faculty, $year);
+        $this->upload($faculty, $year, $course, 'prelims-tos');
+        $this->upload($faculty, $year, $course, 'prelims-toq');
+
+        // Same program, active, no finalized load: checked by uploads only.
+        $noLoad = $this->otherProgramFaculty($faculty->employee->program);
+        $this->upload($noLoad, $year, $course, 'prelims-tos');
+
+        $outside = $this->otherProgramFaculty(collect(\App\Models\Program::codes())->first(fn ($code) => $code !== $faculty->employee->program));
+        $outside->employee->forceFill(['full_name' => 'Outside Person'])->save();
+
+        $coordinator = $this->user('coordinator');
+        $this->assertContains($faculty->employee->program, \App\Support\CoordinatorDepartment::programs($coordinator));
+        $service = app(ComplianceAnalyticsService::class);
+        $names = $service->report($coordinator, $service->filters($coordinator, ['semester' => '1st', 'school_year' => $year->start_year]))['names'];
+
+        $prelims = $names['semesters']['1st']['prelims'];
+        $submitted = collect($prelims['submitted'])->keyBy('user_id');
+        $missing = collect($prelims['missing'])->keyBy('user_id');
+        $this->assertSame(['TOS', 'TOQ'], $submitted[$faculty->id]['done']);
+        $this->assertTrue($missing[$noLoad->id]['noLoad']);
+        $this->assertSame(['TOS'], $missing[$noLoad->id]['done']);
+        $this->assertSame(['TOQ'], $missing[$noLoad->id]['missing']);
+        $this->assertFalse($submitted->has($outside->id) || $missing->has($outside->id), 'Coordinator sees only handled programs');
+
+        $this->assertTrue(collect($names['semesters']['1st']['midterms']['missing'])->contains('user_id', $faculty->id));
+        $this->assertTrue(collect($names['semesters']['2nd']['finals']['missing'])->contains('user_id', $noLoad->id), '2nd sem: no uploads yet');
+
+        Cache::flush();
+        $html = $this->section($coordinator, 'coordinator.analytics', ['semester' => '1st']);
+        $this->assertStringContainsString('Who submitted · S.Y.', $html);
+        $this->assertStringContainsString('data-names-pane="2nd|finals"', $html);
+        $this->assertStringContainsString('no load on file', $html);
+        $this->assertStringNotContainsString('Outside Person', $html);
+    }
+
     public function test_dean_sees_term_status_counts_and_status_filtered_people_list(): void
     {
         $year = SchoolYear::active();

@@ -95,9 +95,157 @@ class ComplianceAnalyticsService
                 'checklist' => $viewer->isFaculty() ? $this->checklist($rows) : [],
                 'requests' => $requests,
                 'review' => $viewer->isFaculty() ? null : $this->reviewSpeed($viewer, $filters),
+                'names' => $viewer->isFaculty() ? null : $this->names($viewer, $filters, $rows),
                 'rows' => $rows->values()->all(),
             ];
         });
+    }
+
+    /** Sections of the "Who submitted" names panel. */
+    public const NAME_SECTIONS = ['prelims' => 'Prelims', 'midterms' => 'Midterms', 'finals' => 'Finals', 'guides' => 'TG & LB'];
+
+    /**
+     * "Who submitted" names panel for both semesters of the selected school year (not a ranking: A–Z).
+     * Faculty with a finalized load are checked per course; active Faculty/Coordinators in scope
+     * without one are checked per person (any upload for that item/term) and flagged noLoad.
+     *
+     * @return array{semesters: array<string, array<string, array{submitted: list<array>, missing: list<array>}>>, defaultSemester: string, defaultSection: string}
+     */
+    public function names(User $viewer, array $filters, ?Collection $currentRows = null): array
+    {
+        $semesters = [];
+        foreach (['1st', '2nd'] as $semester) {
+            $rows = $semester === $filters['semester'] && $currentRows !== null
+                ? $currentRows
+                : $this->rows($viewer, $filters['school_year_id'], $semester, $filters['program']);
+            $rows = $rows->concat($this->fallbackRows($viewer, $filters['school_year_id'], $semester, $filters['program'], $rows->pluck('user_id')->unique()->all()));
+
+            foreach (array_keys(self::NAME_SECTIONS) as $section) {
+                $set = $section === 'guides' ? $rows->whereNull('term') : $rows->where('term', $section);
+                $people = $set->groupBy('user_id')->map(function (Collection $items) {
+                    $first = $items->first();
+                    $done = [];
+                    $missing = [];
+                    $grouped = $items->groupBy('item');
+                    foreach (array_keys(self::ITEMS) as $item) {
+                        if (!$grouped->has($item)) {
+                            continue;
+                        }
+                        $byItem = $grouped->get($item);
+                        $open = $byItem->whereIn('status', ['not_submitted', 'not_yet_due']);
+                        if ($open->isEmpty()) {
+                            $done[] = self::ITEMS[$item];
+                        } else {
+                            $courses = $open->pluck('course')->filter()->unique()->values();
+                            $missing[] = self::ITEMS[$item].($courses->isNotEmpty() && $byItem->count() > 1 ? ' ('.$courses->implode(', ').')' : '')
+                                .($open->every(fn ($r) => $r['status'] === 'not_yet_due') ? ' · not yet due' : '');
+                        }
+                    }
+
+                    return [
+                        'user_id' => $first['user_id'], 'name' => $first['name'], 'program' => $first['program'],
+                        'noLoad' => (bool) ($first['no_load'] ?? false),
+                        'done' => $done, 'missing' => $missing,
+                        'late' => $items->contains('status', 'late'),
+                    ];
+                })->sortBy(fn ($p) => mb_strtolower($p['name']), SORT_NATURAL)->values();
+
+                $semesters[$semester][$section] = [
+                    'submitted' => $people->filter(fn ($p) => $p['missing'] === [])->values()->all(),
+                    'missing' => $people->filter(fn ($p) => $p['missing'] !== [])->values()->all(),
+                ];
+            }
+        }
+
+        return ['semesters' => $semesters, 'defaultSemester' => $filters['semester'], 'defaultSection' => $this->defaultSection($filters)];
+    }
+
+    /** The term whose deadline is next (or most recent), else Prelims. */
+    private function defaultSection(array $filters): string
+    {
+        if (!$filters['school_year_id']) {
+            return 'prelims';
+        }
+        $due = $this->deadlines->forTerm($filters['school_year_id'], $filters['semester'])
+            ->only(array_keys(self::TERMS))->filter(fn ($d) => $d?->due_at)->map(fn ($d) => $d->due_at);
+        $next = $due->filter(fn ($at) => $at->isFuture())->sort()->keys()->first();
+
+        return $next ?? $due->sort()->keys()->last() ?? 'prelims';
+    }
+
+    /**
+     * Per-person rows for active Faculty/Coordinators in scope with no finalized load this semester.
+     * TG and every term's TOS/TOQ are expected; LB is only shown when uploaded (lab units unknown).
+     */
+    private function fallbackRows(User $viewer, ?int $schoolYearId, string $semester, ?string $program, array $skipUserIds): Collection
+    {
+        $year = $schoolYearId ? SchoolYear::find($schoolYearId) : null;
+        if (!$year) {
+            return collect();
+        }
+        $programs = $program ? [$program] : CourseCatalog::programsForUser($viewer);
+        $users = User::query()
+            ->where('status', 'Active')
+            ->whereNotIn('id', $skipUserIds ?: [0])
+            ->whereHas('role', fn ($q) => $q->whereIn('role_name', [\App\Models\Role::FACULTY, \App\Models\Role::COORDINATOR]))
+            ->whereHas('employee', fn ($q) => $q->when($programs !== null, fn ($w) => $w->whereIn('program', $programs)))
+            ->with('employee')
+            ->get();
+        if ($users->isEmpty()) {
+            return collect();
+        }
+
+        $span = $year->start_year.'-'.$year->end_year;
+        $first = [];
+        foreach (['eq', 'tg'] as $kind) {
+            Document::query()
+                ->join('folders', 'folders.folder_id', '=', 'documents.folder_id')
+                ->whereIn('documents.uploaded_by', $users->pluck('id'))
+                ->where('folders.slug', 'like', "{$kind}-{$semester}-{$span}-%")
+                ->selectRaw('documents.uploaded_by as uid, folders.slug as slug, MIN(documents.created_at) as first_at')
+                ->groupBy('documents.uploaded_by', 'folders.slug')
+                ->get()
+                ->each(function ($d) use (&$first, $kind) {
+                    $key = $kind === 'eq'
+                        ? (preg_match('/-(prelims|midterms|finals)-(tos|toq)$/', $d->slug, $m) ? $m[2].'|'.$m[1] : null)
+                        : (preg_match('/-(tg|lb)$/', $d->slug, $m) ? $m[1].'|' : null);
+                    if ($key) {
+                        $at = Carbon::parse($d->first_at);
+                        $slot = $d->uid.'|'.$key;
+                        $first[$slot] = isset($first[$slot]) && $first[$slot]->lt($at) ? $first[$slot] : $at;
+                    }
+                });
+        }
+
+        $deadlines = $this->deadlines->forTerm($year->id, $semester);
+        $now = now();
+        $rows = collect();
+        foreach ($users as $user) {
+            $pieces = [['tg', null]];
+            if (isset($first[$user->id.'|lb|'])) {
+                $pieces[] = ['lb', null];
+            }
+            foreach (array_keys(self::TERMS) as $term) {
+                $pieces[] = ['tos', $term];
+                $pieces[] = ['toq', $term];
+            }
+            foreach ($pieces as [$item, $term]) {
+                $at = $first[$user->id.'|'.$item.'|'.$term] ?? null;
+                $due = $deadlines->get($term ?? $item)?->due_at;
+                $rows->push([
+                    'user_id' => (int) $user->id,
+                    'name' => $user->employee?->full_name ?: $user->username,
+                    'program' => (string) $user->employee?->program,
+                    'course' => null, 'course_title' => null,
+                    'item' => $item, 'term' => $term, 'due_at' => $due, 'submitted_at' => $at,
+                    'status' => $at ? ($due && $at->gt($due) ? 'late' : 'on_time') : ($due && $due->gt($now) ? 'not_yet_due' : 'not_submitted'),
+                    'label' => $this->itemLabel($item, $term),
+                    'no_load' => true,
+                ]);
+            }
+        }
+
+        return $rows;
     }
 
     /**

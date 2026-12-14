@@ -14539,3 +14539,27 @@ td > .email-status { margin-left: 0; }
 .compliance-checklist__due { font-size: 0.8rem; color: var(--site-muted); }
 .compliance-checklist__missing { flex-basis: 100%; font-size: 0.8rem; color: var(--site-danger); }
 .compliance-checklist__late { flex-basis: 100%; font-size: 0.8rem; color: var(--site-warning); }
+
+/* Compliance "Who submitted" names panel (beside the Analytics filters) */
+.compliance-top { display: grid; grid-template-columns: minmax(0, 1fr); border-bottom: 1px solid var(--site-border); background: var(--site-surface-subtle); }
+.compliance-top > .compliance-filters { border-bottom: 0; align-content: flex-start; }
+@media (min-width: 1100px) { .compliance-top { grid-template-columns: minmax(0, 1fr) minmax(24rem, 0.9fr); } }
+.compliance-names { padding: 0.75rem 1rem; border-top: 1px solid var(--site-border); background: var(--site-surface); }
+@media (min-width: 1100px) { .compliance-names { border-top: 0; border-left: 1px solid var(--site-border); } }
+.compliance-names__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.compliance-names__head h4 { margin: 0; font-size: 0.95rem; color: var(--site-heading); }
+.compliance-names__all { font-size: 0.8rem; font-weight: 600; color: var(--site-primary); }
+.compliance-names__switch { display: inline-flex; flex-wrap: wrap; margin: 0.5rem 0.5rem 0 0; border: 1px solid var(--site-border-strong); }
+.compliance-names__switch button { padding: 0.25rem 0.7rem; font-size: 0.8rem; font-weight: 600; color: var(--site-text); background: transparent; border: 0; border-right: 1px solid var(--site-border-strong); cursor: pointer; }
+.compliance-names__switch button:last-child { border-right: 0; }
+.compliance-names__switch button[aria-pressed="true"] { background: var(--site-primary); color: #fff; }
+.compliance-names__switch button:focus-visible { outline: 2px solid var(--site-primary); outline-offset: 2px; }
+.compliance-names__pane { margin-top: 0.6rem; }
+.compliance-names__cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.6rem; }
+.compliance-names__col h5 { margin: 0 0 0.3rem; padding-bottom: 0.25rem; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 2px solid var(--site-primary); color: var(--site-heading); }
+.compliance-names__col--missing h5 { border-bottom-color: var(--site-danger); }
+.compliance-names__col ul { max-height: 16rem; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.compliance-names__col li { padding: 0.35rem 0; border-bottom: 1px solid var(--site-border); }
+.compliance-names__name { display: block; font-weight: 600; color: var(--site-heading); font-size: 0.85rem; }
+.compliance-names__meta { display: block; font-size: 0.72rem; color: var(--site-muted); }
+.compliance-names__none { font-size: 0.8rem; color: var(--site-muted); }

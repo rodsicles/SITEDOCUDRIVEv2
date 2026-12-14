@@ -71,7 +71,7 @@
     <div class="sboard-deadlines" aria-label="Submission deadlines">
         <span class="sboard-deadlines__label"><i class="fas fa-calendar-check" aria-hidden="true"></i> Deadlines</span>
         @foreach($deadlineItems as $item)
-            @php($due = $deadlines->get($item)?->due_at)
+            @php $due = $deadlines->get($item)?->due_at; @endphp
             <span class="sboard-deadline {{ $due && $due->isPast() ? "is-past" : "" }} {{ $due ? "" : "is-unset" }}">
                 <b>{{ $deadlineShort[$item] }}</b> {{ $due ? $due->format("M j, g:i A") : "Not set" }}
             </span>

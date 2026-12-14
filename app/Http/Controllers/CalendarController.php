@@ -110,7 +110,7 @@ class CalendarController extends Controller
                 app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
                     'user_id' => $userId,
                     'message' => 'You have been invited to: ' . $event->title . ' on ' . $event->start_datetime->format('M j, Y g:i A'),
-                    'action_url' => route('calendar.index'),
+                    'action_url' => \Illuminate\Support\Facades\Route::has('calendar.index') ? route('calendar.index') : null,
                 ]), 'Invitation: ' . $event->title);
             }
         }

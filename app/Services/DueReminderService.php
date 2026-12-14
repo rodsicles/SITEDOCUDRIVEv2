@@ -164,7 +164,7 @@ class DueReminderService
                 $count += (int) $this->remind('calendar_event', (int) $event->event_id, $user, $days,
                     'Reminder: deadline "'.$event->title.'" is '.$this->when($days).' ('.$event->start_datetime->format('M d, Y g:i A').').',
                     'Deadline '.$this->when($days).': '.$event->title,
-                    route('calendar.index'));
+                    \Illuminate\Support\Facades\Route::has('calendar.index') ? route('calendar.index') : url('/'));
             }
         }
 

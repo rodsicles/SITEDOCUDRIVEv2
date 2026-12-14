@@ -51,8 +51,12 @@ class EmailNotificationsTest extends TestCase
     {
         $faculty = $this->fixture('faculty');
         $faculty->forceFill(['email' => 'me@example.com'])->save();
-        $url = URL::temporarySignedRoute('email-binding.verify', now()->addHour(), ['user' => $faculty->id, 'hash' => sha1('me@example.com')]);
-        $stale = URL::temporarySignedRoute('email-binding.verify', now()->addHour(), ['user' => $faculty->id, 'hash' => sha1('other@example.com')]);
+        $url = app(\App\Services\EmailBindingService::class)->confirmationUrl($faculty);
+        $stale = url(URL::temporarySignedRoute('email-binding.verify', now()->addHour(), ['user' => $faculty->id, 'hash' => sha1('other@example.com')], absolute: false));
+        // Relative signatures survive a scheme/host change (Cloud proxy).
+        $this->assertStringStartsWith('http', $url);
+        $this->get(str_replace('http://', 'https://', $url))->assertRedirect(route('login'));
+        $faculty->forceFill(['email_verified_at' => null])->save();
 
         $this->get($stale)->assertRedirect(route('login'));
         $this->assertSame('pending', $faculty->fresh()->emailStatus());

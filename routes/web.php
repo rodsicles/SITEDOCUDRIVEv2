@@ -52,7 +52,7 @@ Route::post('/password/forgot', [ForgotPasswordController::class, 'submit'])
 // Email binding confirmation (signed link from the email; no sign-in needed) and
 // one-time email password-reset links for accounts with a confirmed email.
 Route::get('/email/confirm/{user}/{hash}', [\App\Http\Controllers\EmailBindingController::class, 'verify'])
-    ->middleware(['signed', 'throttle:10,1'])
+    ->middleware(['signed:relative', 'throttle:10,1'])
     ->name('email-binding.verify');
 Route::get('/password/reset/{token}', [ForgotPasswordController::class, 'showReset'])
     ->middleware('throttle:20,1')

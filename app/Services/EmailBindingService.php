@@ -19,10 +19,12 @@ class EmailBindingService
 
     public function confirmationUrl(User $user): string
     {
-        return URL::temporarySignedRoute('email-binding.verify', now()->addHours(self::LINK_HOURS), [
+        // Sign only the path + query ("signed:relative"): behind Laravel Cloud's proxy the
+        // scheme/host the app sees can differ from the https link the user clicks.
+        return url(URL::temporarySignedRoute('email-binding.verify', now()->addHours(self::LINK_HOURS), [
             'user' => $user->id,
             'hash' => $this->hashFor((string) $user->email),
-        ]);
+        ], absolute: false));
     }
 
     /** Sends the confirmation link now; false when there is no email or the mailer failed. */

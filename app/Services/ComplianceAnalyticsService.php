@@ -31,7 +31,7 @@ use Illuminate\Support\Facades\Schema;
 class ComplianceAnalyticsService
 {
     /** Bump when the report shape changes so cached reports from an older deploy are not reused. */
-    public const CACHE_VERSION = 3;
+    public const CACHE_VERSION = 4;
 
     /** Missing files due within this many days are flagged "Near due date". */
     public const NEAR_DUE_DAYS = 3;
@@ -124,11 +124,12 @@ class ComplianceAnalyticsService
             $rows = $semester === $filters['semester'] && $currentRows !== null
                 ? $currentRows
                 : $this->rows($viewer, $filters['school_year_id'], $semester, $filters['program']);
+            $rows = $rows->concat($this->assignedRows($viewer, $filters['school_year_id'], $semester, $filters['program'], $rows->pluck('user_id')->unique()->all()));
             $rows = $rows->concat($this->fallbackRows($viewer, $filters['school_year_id'], $semester, $filters['program'], $rows->pluck('user_id')->unique()->all()));
 
             foreach (array_keys(self::NAME_SECTIONS) as $section) {
                 $set = $section === 'guides' ? $rows->whereNull('term') : $rows->where('term', $section);
-                $people = $set->groupBy('user_id')->map(function (Collection $items) {
+                $people = $set->groupBy('user_id')->map(function (Collection $items) use ($viewer) {
                     $first = $items->first();
                     $done = [];
                     $missing = [];
@@ -149,15 +150,18 @@ class ComplianceAnalyticsService
                     }
 
                     $noLoad = (bool) ($first['no_load'] ?? false);
+                    $assigned = (bool) ($first['assigned'] ?? false);
+                    $perCourse = !$noLoad || $assigned;
 
                     return [
                         'user_id' => $first['user_id'], 'name' => $first['name'], 'program' => $first['program'],
                         'noLoad' => $noLoad,
+                        'assigned' => $assigned,
                         'done' => $done, 'missing' => $missing,
-                        'missingTags' => $this->missingTags($items, $noLoad),
+                        'missingTags' => $this->missingTags($items, !$perCourse),
                         'late' => $items->contains('status', 'late'),
                         'dueState' => $this->dueState($items),
-                        'subjects' => $this->subjectDetails($items, $noLoad),
+                        'subjects' => $this->subjectDetails($items, !$perCourse, $viewer),
                     ];
                 })->sortBy(fn ($p) => mb_strtolower($p['name']), SORT_NATURAL)->values();
 
@@ -216,10 +220,19 @@ class ComplianceAnalyticsService
      * Per-subject detail for the person modal. With a load: every assigned course and its required files.
      * Without one: each required file, plus the subject folders the person uploaded into.
      *
-     * @return list<array{course: ?string, title: ?string, files: list<array{item: string, status: string, label: string, note: ?string}>}>
+     * @return list<array{course: ?string, title: ?string, files: list<array{item: string, status: string, label: string, note: ?string, url: ?string}>}>
      */
-    private function subjectDetails(Collection $items, bool $noLoad): array
+    private function subjectDetails(Collection $items, bool $noLoad, User $viewer): array
     {
+        $prefix = match (true) {
+            $viewer->isProgramCoordinator() => 'coordinator',
+            $viewer->isFaculty() => 'faculty',
+            default => 'dean',
+        };
+        // Opens the course's leaf folder on the Submission Board (focusFor opens its panel). Only for existing folders.
+        $folderUrl = fn (array $r) => !empty($r['folder_id']) && \Illuminate\Support\Facades\Route::has($prefix.'.documents')
+            ? route($prefix.'.documents', ['tab' => $r['term'] ? 'exam-questionnaires' : 'teaching-guides', 'folder' => $r['folder_id']])
+            : null;
         $file = fn (array $r) => [
             'item' => self::ITEMS[$r['item']],
             'status' => $r['status'],
@@ -230,6 +243,7 @@ class ComplianceAnalyticsService
                 default => 'Missing',
             },
             'note' => $this->dueNote($r),
+            'url' => $folderUrl($r),
         ];
         $order = fn (array $r) => array_search($r['item'], array_keys(self::ITEMS), true);
 
@@ -246,6 +260,7 @@ class ComplianceAnalyticsService
         return $items->groupBy('course')->sortKeys(SORT_NATURAL)->map(fn (Collection $rows, $course) => [
             'course' => (string) $course,
             'title' => (string) ($rows->first()['course_title'] ?? ''),
+            'semesterUnset' => (bool) ($rows->first()['semester_unset'] ?? false),
             'files' => $rows->sortBy($order)->map($file)->values()->all(),
         ])->values()->all();
     }
@@ -386,29 +401,95 @@ class ComplianceAnalyticsService
             ->with(['items.course', 'employee.user'])
             ->get();
 
-        $deadlines = $this->deadlines->forTerm($year->id, $semester);
-        $span = $year->start_year.'-'.$year->end_year;
-        $expected = [];
+        $people = [];
         foreach ($loads as $load) {
             $user = $load->employee?->user;
             if (!$user || $user->status !== 'Active') {
                 continue;
             }
+            $courses = [];
             foreach ($load->items as $item) {
                 $code = trim((string) ($item->course?->code ?? $item->course_code));
                 if ($item->kind !== 'course' || $code === '') {
                     continue;
                 }
-                $slugCode = strtolower($code);
+                $courses[] = [
+                    'code' => $code,
+                    'title' => (string) ($item->course?->title ?? $item->title),
+                    'lab' => (float) $item->lab_units > 0,
+                ];
+            }
+            $people[] = [
+                'user_id' => (int) $user->id,
+                'name' => $load->employee->full_name ?: $user->username,
+                'program' => (string) $load->program,
+                'courses' => $courses,
+            ];
+        }
+
+        return $this->expectedRows($people, $year, $semester);
+    }
+
+    /**
+     * Names-panel rows for active Faculty/Coordinators in scope with no finalized load this semester
+     * but with assigned courses on their profile (faculty_courses). Courses whose semester matches,
+     * plus courses with no semester set (flagged), are checked per course like a load.
+     */
+    private function assignedRows(User $viewer, ?int $schoolYearId, string $semester, ?string $program, array $skipUserIds): Collection
+    {
+        $year = $schoolYearId ? SchoolYear::find($schoolYearId) : null;
+        if (!$year || !Schema::hasTable('faculty_courses')) {
+            return collect();
+        }
+        $programs = $program ? [$program] : CourseCatalog::programsForUser($viewer);
+        $users = User::query()
+            ->where('status', 'Active')
+            ->whereNotIn('id', $skipUserIds ?: [0])
+            ->whereHas('role', fn ($q) => $q->whereIn('role_name', [\App\Models\Role::FACULTY, \App\Models\Role::COORDINATOR]))
+            ->whereHas('employee', fn ($q) => $q->when($programs !== null, fn ($w) => $w->whereIn('program', $programs)))
+            ->whereHas('assignedCourses', fn ($q) => $q->where(fn ($t) => $t->where('semester', $semester)->orWhereNull('semester')))
+            ->with(['employee', 'assignedCourses' => fn ($q) => $q->where(fn ($t) => $t->where('semester', $semester)->orWhereNull('semester'))->orderBy('code')])
+            ->get();
+
+        $people = $users->map(fn (User $user) => [
+            'user_id' => (int) $user->id,
+            'name' => $user->employee?->full_name ?: $user->username,
+            'program' => (string) $user->employee?->program,
+            'courses' => $user->assignedCourses->map(fn ($course) => [
+                'code' => trim((string) $course->code),
+                'title' => (string) $course->title,
+                'lab' => (float) $course->lab_units > 0,
+                'semester_unset' => $course->semester === null,
+            ])->filter(fn ($c) => $c['code'] !== '')->values()->all(),
+        ])->all();
+
+        return $this->expectedRows($people, $year, $semester)->map(fn ($row) => $row + ['no_load' => true, 'assigned' => true]);
+    }
+
+    /**
+     * Required files per person × course, each checked against the course's own leaf folder
+     * (TG; LB only with lab units; TOS + TOQ for Prelims, Midterms, Finals).
+     *
+     * @param  list<array{user_id: int, name: string, program: string, courses: list<array{code: string, title: string, lab: bool, semester_unset?: bool}>}>  $people
+     */
+    private function expectedRows(array $people, SchoolYear $year, string $semester): Collection
+    {
+        $deadlines = $this->deadlines->forTerm($year->id, $semester);
+        $span = $year->start_year.'-'.$year->end_year;
+        $expected = [];
+        foreach ($people as $person) {
+            foreach ($person['courses'] as $course) {
+                $slugCode = strtolower($course['code']);
                 $base = [
-                    'user_id' => (int) $user->id,
-                    'name' => $load->employee->full_name ?: $user->username,
-                    'program' => (string) $load->program,
-                    'course' => strtoupper($code),
-                    'course_title' => (string) ($item->course?->title ?? $item->title),
+                    'user_id' => $person['user_id'],
+                    'name' => $person['name'],
+                    'program' => $person['program'],
+                    'course' => strtoupper($course['code']),
+                    'course_title' => $course['title'],
+                    'semester_unset' => (bool) ($course['semester_unset'] ?? false),
                 ];
                 $pieces = [['tg', null]];
-                if ((float) $item->lab_units > 0) {
+                if ($course['lab']) {
                     $pieces[] = ['lb', null];
                 }
                 foreach (array_keys(self::TERMS) as $term) {
@@ -419,7 +500,7 @@ class ComplianceAnalyticsService
                     $prefix = ($term ? 'eq' : 'tg')."-{$semester}-{$span}";
                     $suffix = $term ? "{$term}-{$kind}" : $kind;
                     // Same course in two sections counts once.
-                    $expected["{$user->id}|{$slugCode}|{$kind}|{$term}"] ??= $base + [
+                    $expected["{$person['user_id']}|{$slugCode}|{$kind}|{$term}"] ??= $base + [
                         'item' => $kind,
                         'term' => $term,
                         'slugs' => ["{$prefix}-subject-{$slugCode}-{$suffix}", "{$prefix}-course-{$slugCode}-{$suffix}"],
@@ -450,16 +531,19 @@ class ComplianceAnalyticsService
         $now = now();
 
         return collect($expected)->map(function (array $row) use ($folderIds, $first, $now) {
-            $submittedAt = collect($row['slugs'])
-                ->map(fn ($slug) => isset($folderIds[$slug]) ? $first->get($folderIds[$slug].'|'.$row['user_id']) : null)
-                ->filter()->sort()->first();
+            $found = collect($row['slugs'])
+                ->map(fn ($slug) => isset($folderIds[$slug]) ? ['folder_id' => (int) $folderIds[$slug], 'at' => $first->get($folderIds[$slug].'|'.$row['user_id'])] : null)
+                ->filter();
+            $submittedAt = $found->pluck('at')->filter()->sort()->first();
+            // Folder with the person's upload, else the first existing folder for this course + file.
+            $folderId = ($found->first(fn ($f) => $f['at']) ?? $found->first())['folder_id'] ?? null;
             $due = $row['due_at'];
             $status = $submittedAt
                 ? ($due && $submittedAt->gt($due) ? 'late' : 'on_time')
                 : ($due && $due->gt($now) ? 'not_yet_due' : 'not_submitted');
             unset($row['slugs']);
 
-            return $row + ['submitted_at' => $submittedAt, 'status' => $status, 'label' => $this->itemLabel($row['item'], $row['term'])];
+            return $row + ['submitted_at' => $submittedAt, 'status' => $status, 'label' => $this->itemLabel($row['item'], $row['term']), 'folder_id' => $folderId];
         })->sortBy(fn ($r) => mb_strtolower($r['name']).'|'.$r['course'].'|'.$r['term'].'|'.$r['item'], SORT_NATURAL)->values();
     }
 

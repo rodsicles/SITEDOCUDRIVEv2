@@ -124,7 +124,7 @@
                             <li>
                                 <button type="button" class="compliance-names__person" data-names-person="{{ $sem }}|{{ $section }}|{{ $p['user_id'] }}" aria-haspopup="dialog">
                                     <span class="compliance-names__name">{{ $p['name'] }}</span>
-                                    <span class="compliance-names__meta">{{ $p['program'] }}@if($p['noLoad']) · no load on file @endif
+                                    <span class="compliance-names__meta">{{ $p['program'] }}@if($p['assigned'] ?? false) · no load · using assigned courses @elseif($p['noLoad']) · no load on file @endif
                                         @if(($p['dueState'] ?? null) === 'near')<span class="compliance-due compliance-due--near">Near due date</span>@elseif(($p['dueState'] ?? null) === 'past')<span class="compliance-due compliance-due--past">Past due date</span>@endif
                                     </span>
                                     <span class="compliance-names__chips">
@@ -148,14 +148,14 @@
             </div>
             @endforeach
         @endforeach
-        <p class="compliance-note">A–Z, not a ranking. Click a name to see each subject. “No load on file” = checked by uploads because no finalized Teacher's Load exists. “Near due date” = due within {{ \App\Services\ComplianceAnalyticsService::NEAR_DUE_DAYS }} days with files still missing.</p>
+        <p class="compliance-note">A–Z, not a ranking. Click a name to see each subject. Without a finalized Teacher's Load, the profile's assigned courses are checked (“using assigned courses”); with none, any upload counts (“no load on file”). “Near due date” = due within {{ \App\Services\ComplianceAnalyticsService::NEAR_DUE_DAYS }} days with files still missing.</p>
         @php
             $personData = [];
             foreach ($names['semesters'] as $sem => $bySection) {
                 foreach ($bySection as $section => $cols) {
                     foreach (array_merge($cols['submitted'], $cols['missing']) as $p) {
                         $personData[$sem.'|'.$section.'|'.$p['user_id']] = [
-                            'name' => $p['name'], 'program' => $p['program'], 'noLoad' => $p['noLoad'],
+                            'name' => $p['name'], 'program' => $p['program'], 'noLoad' => $p['noLoad'], 'assigned' => $p['assigned'] ?? false,
                             'dueState' => $p['dueState'] ?? null, 'subjects' => $p['subjects'] ?? [],
                             'context' => $sem.' Semester · '.$sections[$section],
                         ];

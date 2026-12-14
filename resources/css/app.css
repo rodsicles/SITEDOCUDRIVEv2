@@ -14590,6 +14590,12 @@ dialog.ui-dialog.compliance-full-dialog { width: min(860px, calc(100vw - 32px));
 .compliance-person__item { grid-row: span 2; font-weight: 700; color: var(--site-heading); }
 .compliance-person__status { font-weight: 600; }
 .compliance-person__note { font-size: 0.75rem; color: var(--site-muted); }
+.compliance-person__file { grid-template-columns: 3rem minmax(0, 1fr) auto; }
+.compliance-person__item { grid-column: 1; grid-row: 1 / span 2; }
+.compliance-person__status, .compliance-person__note { grid-column: 2; }
+.compliance-person__link { grid-column: 3; grid-row: 1 / span 2; align-self: center; font-size: 0.78rem; font-weight: 600; color: var(--site-primary); white-space: nowrap; }
+.compliance-person__link:hover { text-decoration: underline; }
+.compliance-person__flag { font-style: normal; font-size: 0.7rem; padding: 0 0.3rem; border: 1px solid var(--site-border-strong); color: var(--site-muted); }
 .compliance-person__file.is-done .compliance-person__status { color: var(--site-primary); }
 .compliance-person__file.is-late .compliance-person__status { color: var(--site-warning); }
 .compliance-person__file.is-missing .compliance-person__status { color: var(--site-danger); }

@@ -164,6 +164,43 @@ class ComplianceAnalyticsTest extends TestCase
         $this->assertStringContainsString('data-names-data', $html);
     }
 
+    public function test_no_load_person_is_checked_per_assigned_course_with_folder_links(): void
+    {
+        $year = SchoolYear::active();
+        $faculty = $this->user('faculty');
+        [$first, $second, $other] = Course::active()->where('program', $faculty->employee->program)->orderBy('code')->take(3)->get()->all();
+        $first->forceFill(['semester' => '1st', 'lab_units' => 1])->save();
+        $second->forceFill(['semester' => null, 'lab_units' => 0])->save();
+        $other->forceFill(['semester' => '2nd'])->save();
+        $faculty->assignedCourses()->sync([$first->id, $second->id, $other->id]);
+        $this->upload($faculty, $year, $first, 'prelims-tos');
+
+        $dean = $this->user('dean');
+        $service = app(ComplianceAnalyticsService::class);
+        $names = $service->report($dean, $service->filters($dean, ['semester' => '1st', 'school_year' => $year->start_year]))['names'];
+
+        $person = collect($names['semesters']['1st']['prelims']['missing'])->firstWhere('user_id', $faculty->id);
+        $this->assertTrue($person['noLoad']);
+        $this->assertTrue($person['assigned']);
+        $subjects = collect($person['subjects'])->keyBy('course');
+        $this->assertSame([strtoupper($first->code), strtoupper($second->code)], $subjects->keys()->all(), '2nd-sem course left out');
+        $this->assertFalse($subjects[strtoupper($first->code)]['semesterUnset']);
+        $this->assertTrue($subjects[strtoupper($second->code)]['semesterUnset']);
+
+        $files = collect($subjects[strtoupper($first->code)]['files'])->keyBy('item');
+        $this->assertSame('Submitted', $files['TOS']['label']);
+        $this->assertStringContainsString('folder=', (string) $files['TOS']['url']);
+        $this->assertNull($files['TOQ']['url'], 'no folder exists yet');
+        $this->assertContains(['course' => strtoupper($second->code), 'item' => 'TOS', 'notYetDue' => false], $person['missingTags']);
+
+        $guides = collect($names['semesters']['1st']['guides']['missing'])->firstWhere('user_id', $faculty->id);
+        $this->assertSame(['TG', 'LB'], array_column(collect($guides['subjects'])->firstWhere('course', strtoupper($first->code))['files'], 'item'));
+
+        Cache::flush();
+        $html = $this->section($dean, 'dean.analytics', ['semester' => '1st']);
+        $this->assertStringContainsString('using assigned courses', $html);
+    }
+
     public function test_section_renders_a_report_cached_before_the_names_panel_existed(): void
     {
         $dean = $this->user('dean');

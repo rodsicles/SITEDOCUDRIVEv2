@@ -56,14 +56,17 @@ const dueBadge = (state) => {
 const renderPerson = (dialog, person) => {
     dialog.querySelector('[data-person-title]').textContent = person.name;
     const subtitle = dialog.querySelector('[data-person-subtitle]');
-    subtitle.textContent = `${person.program || 'No program'} · ${person.context}${person.noLoad ? ' · no load on file' : ''}`;
+    const loadNote = person.assigned ? ' · no load · using assigned courses' : (person.noLoad ? ' · no load on file' : '');
+    subtitle.textContent = `${person.program || 'No program'} · ${person.context}${loadNote}`;
     const badge = dueBadge(person.dueState);
     if (badge) subtitle.append(' ', badge);
 
     const body = dialog.querySelector('[data-person-body]');
     body.replaceChildren();
-    if (person.noLoad) {
-        body.append(el('p', 'compliance-person__hint', 'No finalized Teacher’s Load for this semester, so files are checked by any upload for each item.'));
+    if (person.assigned) {
+        body.append(el('p', 'compliance-person__hint', 'No finalized Teacher’s Load for this semester, so the courses assigned on this person’s profile are checked.'));
+    } else if (person.noLoad) {
+        body.append(el('p', 'compliance-person__hint', 'No finalized Teacher’s Load and no assigned courses for this semester, so files are checked by any upload for each item.'));
     }
     if (!person.subjects.length) {
         body.append(el('p', 'compliance-names__none', 'No files are expected for this view.'));
@@ -74,6 +77,7 @@ const renderPerson = (dialog, person) => {
         const head = el('div', 'compliance-person__subject-head');
         if (subject.course) head.append(el('strong', null, subject.course));
         if (subject.title) head.append(el('span', null, subject.title));
+        if (subject.semesterUnset) head.append(el('em', 'compliance-person__flag', 'semester not set'));
         card.append(head);
         const list = el('ul', 'compliance-person__files');
         subject.files.forEach((file) => {
@@ -81,6 +85,11 @@ const renderPerson = (dialog, person) => {
             row.append(el('span', 'compliance-person__item', file.item));
             row.append(el('span', 'compliance-person__status', file.label));
             if (file.note) row.append(el('span', 'compliance-person__note', file.note));
+            if (file.url) {
+                const link = el('a', 'compliance-person__link', 'Open folder');
+                link.href = file.url;
+                row.append(link);
+            }
             list.append(row);
         });
         card.append(list);

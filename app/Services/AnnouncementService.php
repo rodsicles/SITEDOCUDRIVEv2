@@ -95,5 +95,14 @@ class AnnouncementService
                 'message' => 'New announcement: ' . $validated['title'],
             ]);
         }
+
+        $authorName = $author->employee?->full_name ?: ($author->name ?: $author->username);
+        app(EmailNotificationService::class)->send(
+            $targetUsers->pluck('id'),
+            'New announcement: '.$validated['title'],
+            'New announcement from '.$authorName.': "'.$validated['title'].'"'
+                .(filled($validated['body'] ?? null) ? "\n".\Illuminate\Support\Str::limit(strip_tags((string) $validated['body']), 600) : ''),
+            route('announcements.index'),
+        );
     }
 }

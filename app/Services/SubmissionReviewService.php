@@ -117,12 +117,12 @@ class SubmissionReviewService
         ]);
 
         $where = $comment->location ? " ({$comment->location})" : '';
-        $this->notifications->notify(
+        app(EmailNotificationService::class)->mirror($this->notifications->notify(
             $this->ownerId($submission),
             $this->reviewerLabel($user).' left a revision note on "'.$submission->title.'"'.$where.': '.Str::limit($comment->body, 120),
             \App\Models\Notification::TONE_DANGER,
             $this->viewUrlFor($submission, User::find($this->ownerId($submission))),
-        );
+        ), 'Revision note: '.$submission->title);
         $this->log($user, 'Left a revision note on '.$submission->title.$where, 'submission_comment_added', $this->ownerId($submission));
 
         return $comment;
@@ -160,8 +160,10 @@ class SubmissionReviewService
         $version = $this->version($submission);
         $reviewers = SubmissionComment::where('submission_type', $this->typeOf($submission))->where('submission_id', $submission->id)->pluck('user_id')
             ->merge($this->reviewerIds($submission))->unique()->reject(fn ($id) => (int) $id === (int) $user->id)->values()->all();
-        $this->notifications->notifyMany($reviewers, '"'.$submission->title.'" was revised (v'.$version.') by '.($user->employee->full_name ?? $user->username).'.', null, null,
-            fn (User $recipient) => $this->viewUrlFor($submission, $recipient));
+        $message = '"'.$submission->title.'" was revised (v'.$version.') by '.($user->employee->full_name ?? $user->username).'.';
+        $urlFor = fn (User $recipient) => $this->viewUrlFor($submission, $recipient);
+        $this->notifications->notifyMany($reviewers, $message, null, null, $urlFor);
+        app(EmailNotificationService::class)->send($reviewers, 'Revised submission: '.$submission->title, $message, null, $urlFor);
         $this->log($user, 'Uploaded revised version v'.$version.' of '.$submission->title, 'submission_revised');
     }
 
@@ -186,9 +188,11 @@ class SubmissionReviewService
     public function notifySubmitted($submission, User $uploader): void
     {
         $kind = $submission instanceof TeachingGuide ? 'teaching guide' : 'exam questionnaire';
-        $this->notifications->notifyMany($this->reviewerIds($submission),
-            'New '.$kind.' submitted by '.($uploader->employee->full_name ?? $uploader->username).': "'.$submission->title.'". Open it to review or leave a revision note.',
-            null, null, fn (User $recipient) => $this->viewUrlFor($submission, $recipient));
+        $reviewers = $this->reviewerIds($submission);
+        $message = 'New '.$kind.' submitted by '.($uploader->employee->full_name ?? $uploader->username).': "'.$submission->title.'". Open it to review or leave a revision note.';
+        $urlFor = fn (User $recipient) => $this->viewUrlFor($submission, $recipient);
+        $this->notifications->notifyMany($reviewers, $message, null, null, $urlFor);
+        app(EmailNotificationService::class)->send($reviewers, 'New '.$kind.' submitted: '.$submission->title, $message, null, $urlFor);
     }
 
     public function viewUrlFor($submission, ?User $user): ?string

@@ -53,6 +53,7 @@
                 <span class="badge badge-info">{{ $employees->total() }} Active</span>
             </div>
             <p class="text-xs text-gray-500 dark:text-gray-400 px-4 -mt-2 mb-3">Active accounts only. Deactivated accounts are listed under <strong>Deactivated Accounts</strong>.</p>
+            @include('partials.email-status-summary', ['counts' => $emailCounts, 'filter' => $emailFilter, 'baseRoute' => route('dean.employees')])
 
             <table class="data-table">
                 <thead>
@@ -61,6 +62,7 @@
                         <th>Full Name</th>
                         <th>Program</th>
                         <th>Role</th>
+                        <th>Email</th>
                         <th>Action</th>
                     </tr>
                 </thead>
@@ -77,6 +79,7 @@
                         <td>
                             <span class="badge badge-info">{{ $employee->user->role->role_name ?? ($employee->position ?? 'N/A') }}</span>
                         </td>
+                        <td>@include('partials.email-status-badge', ['status' => $employee->user?->emailStatus() ?? 'none'])</td>
                         <td>
                             <a href="{{ route('dean.employee-profile', $employee->employee_id) }}" class="btn btn-primary text-xs">
                                 <i class="fas fa-eye"></i> View
@@ -85,7 +88,7 @@
                     </tr>
                     @empty
                     <tr>
-                        <td colspan="5" class="text-center text-gray-500 dark:text-gray-400">No active employees found</td>
+                        <td colspan="6" class="text-center text-gray-500 dark:text-gray-400">No active employees found</td>
                     </tr>
                     @endforelse
                 </tbody>

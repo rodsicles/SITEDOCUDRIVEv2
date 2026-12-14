@@ -168,6 +168,9 @@ class PasswordResetRequestService
                 'created_at' => $now,
                 'updated_at' => $now,
             ], $handlerIds));
+            app(EmailNotificationService::class)->send($handlerIds, 'Password reset request: '.$userName,
+                "{$userName} ({$roleLabel}) requested a password reset. Review it under Password Reset Requests.",
+                route('password-reset-requests.index'));
 
             DashboardLog::create([
                 'user_id'       => $user->id,
@@ -224,11 +227,11 @@ class PasswordResetRequestService
 
             $handlerRole = $this->handlerLabel($handler);
             $handlerName = $handler->employee->full_name ?? $handler->username;
-            Notification::create([
+            app(EmailNotificationService::class)->mirror(Notification::create([
                 'user_id' => $user->id,
                 'message' => "Your password was reset by the {$handlerRole} ({$handlerName}). Please contact them to receive your temporary password. You will be required to set a new password on first login.",
                 'tone'    => Notification::TONE_SUCCESS,
-            ]);
+            ]), 'Your password reset was approved');
 
             DashboardLog::create([
                 'user_id'        => $handler->id,
@@ -265,11 +268,11 @@ class PasswordResetRequestService
             }
             $message .= ' Please contact the Dean or Admin directly if you need further assistance.';
 
-            Notification::create([
+            app(EmailNotificationService::class)->mirror(Notification::create([
                 'user_id' => $user->id,
                 'message' => $message,
                 'tone'    => Notification::TONE_DANGER,
-            ]);
+            ]), 'Your password reset request was denied');
 
             DashboardLog::create([
                 'user_id'        => $handler->id,

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\{DashboardLog, DocumentRequest, Notification, User};
+use App\Services\EmailNotificationService;
 use App\Support\CoordinatorDepartment;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -112,8 +113,8 @@ class DocumentRequestManagementService
             $item->load('recipients');
             $item->changes()->create(['actor_id' => $actor->id, 'action' => $action, 'reason' => trim($data['reason']), 'before' => $before, 'after' => $this->snapshot($item)]);
             foreach ($affected->unique() as $userId) {
-                Notification::create(['user_id' => $userId, 'message' => Str::limit('Document request "'.$item->title.'": '.$action.'. '.$data['reason'].($item->due_at ? ' Deadline: '.$item->due_at->format('M d, Y g:i A').'.' : ' No deadline.'), 450),
-                    'action_url' => route('document-requests.index', ['tab' => 'received'])]);
+                app(EmailNotificationService::class)->mirror(Notification::create(['user_id' => $userId, 'message' => Str::limit('Document request "'.$item->title.'": '.$action.'. '.$data['reason'].($item->due_at ? ' Deadline: '.$item->due_at->format('M d, Y g:i A').'.' : ' No deadline.'), 450),
+                    'action_url' => route('document-requests.index', ['tab' => 'received'])]), 'Document request updated: '.$item->title);
             }
             DashboardLog::create(['user_id' => $actor->id, 'activity' => Str::limit('Document request #'.$item->id.' '.$action.': '.$data['reason'], 250), 'activity_type' => 'document_request_'.$action, 'visibility' => 'own']);
             return $item;

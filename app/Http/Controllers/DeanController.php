@@ -164,12 +164,16 @@ class DeanController extends Controller
         return $query;
     }
 
-    public function employees()
+    public function employees(Request $request)
     {
-        $employees = Employee::with('user.role')
-            ->whereHas('user', fn ($q) => $q->where('status', 'Active'))
+        $emailFilter = in_array($request->query('email'), \App\Services\EmailBindingService::STATUSES, true) ? $request->query('email') : null;
+        $activeEmployees = Employee::query()->whereHas('user', fn ($q) => $q->where('status', 'Active'));
+        $emailCounts = \App\Services\EmailBindingService::employeeCounts($activeEmployees);
+        $employees = (clone $activeEmployees)->with('user.role')
+            ->when($emailFilter, fn ($q) => $q->whereHas('user', fn ($u) => \App\Services\EmailBindingService::filterUsers($u, $emailFilter)))
             ->latest('created_at')
-            ->paginate(15);
+            ->paginate(15)
+            ->withQueryString();
 
         $deactivatedEmployees = Employee::with('user.role')
             ->whereHas('user', fn ($q) => $q->where('status', 'Inactive'))
@@ -184,7 +188,9 @@ class DeanController extends Controller
             'employees',
             'deactivatedEmployees',
             'coordinatorNumberPreview',
-            'facultyNumberPreview'
+            'facultyNumberPreview',
+            'emailFilter',
+            'emailCounts'
         ));
     }
 

@@ -124,6 +124,9 @@
 
             <!-- Page Content -->
             <div class="app-page">
+            @if(request()->routeIs('*.dashboard'))
+                @include('partials.email-link-banner')
+            @endif
             @yield('content')
             </div>
         </main>

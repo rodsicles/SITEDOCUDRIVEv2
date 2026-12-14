@@ -341,12 +341,12 @@ class NotificationService
 
         $lines[] = 'Click to open My Tasks.';
 
-        return $this->notify(
+        return app(EmailNotificationService::class)->mirror($this->notify(
             $assigneeUserId,
             implode("\n", $lines),
             Notification::TONE_SUCCESS,
             $tasksRoute,
-        );
+        ), 'New task assigned: '.$taskTitle);
     }
 
     /**

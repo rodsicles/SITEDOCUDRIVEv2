@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Jobs\IndexDocumentContentJob;
 use App\Services\AcademicHierarchyService;
 use App\Services\DocumentVersionService;
+use App\Services\EmailNotificationService;
 use App\Services\ExamQuestionnaireSyncService;
 use App\Services\TeachingGuideSyncService;
 use App\Support\UploadStorage;
@@ -219,13 +220,13 @@ class DocumentRequestController extends Controller
             ]);
             foreach ($recipientIds as $userId) {
                 $item->recipients()->create(['user_id' => $userId]);
-                Notification::create([
+                app(EmailNotificationService::class)->mirror(Notification::create([
                     'user_id' => $userId,
                     'message' => 'Document requested: "'.$item->title.'"'.($item->due_at ? ' — due '.$item->due_at->format('M d, Y g:i A') : ''),
                     'tone' => Notification::TONE_SUCCESS,
                     'action_url' => route('document-requests.index', ['tab' => 'received']),
                     'is_read' => false,
-                ]);
+                ]), 'Document requested: '.$item->title);
             }
             DashboardLog::create([
                 'user_id' => $request->user()->id,
@@ -309,13 +310,13 @@ class DocumentRequestController extends Controller
                     'reviewed_at' => null,
                     'reviewed_by' => null,
                 ]);
-                Notification::create([
+                app(EmailNotificationService::class)->mirror(Notification::create([
                     'user_id' => $recipient->request->requested_by,
                     'message' => ($request->user()->employee->full_name ?? $request->user()->username).' resubmitted "'.$recipient->request->title.'".',
                     'tone' => Notification::TONE_SUCCESS,
                     'action_url' => route('document-requests.index', ['tab' => 'sent']),
                     'is_read' => false,
-                ]);
+                ]), 'Document resubmitted: '.$recipient->request->title);
             });
 
             return redirect()->route('document-requests.index', ['tab' => 'received'])->with('success', 'Corrected document submitted successfully.');
@@ -360,13 +361,13 @@ class DocumentRequestController extends Controller
                     'submitted_at' => now(),
                     'review_note' => null,
                 ]);
-                Notification::create([
+                app(EmailNotificationService::class)->mirror(Notification::create([
                     'user_id' => $recipient->request->requested_by,
                     'message' => ($request->user()->employee->full_name ?? $request->user()->username).' submitted "'.$recipient->request->title.'".',
                     'tone' => Notification::TONE_SUCCESS,
                     'action_url' => route('document-requests.index', ['tab' => 'sent']),
                     'is_read' => false,
-                ]);
+                ]), 'Document submitted: '.$recipient->request->title);
                 return $document;
             });
         } catch (\Throwable $e) {
@@ -421,13 +422,13 @@ class DocumentRequestController extends Controller
                 'status' => $recipient->request->recipients()->where('id', '!=', $recipient->id)->whereNotIn('status', ['approved', 'exempt'])->exists()
                     || $validated['decision'] !== 'approved' ? 'open' : 'completed',
             ]);
-            Notification::create([
+            app(EmailNotificationService::class)->mirror(Notification::create([
                 'user_id' => $recipient->user_id,
                 'message' => 'Your submission for "'.$recipient->request->title.'" was '.str_replace('_', ' ', $validated['decision']).'.'.(!empty($validated['review_note']) ? ' Note: '.$validated['review_note'] : ''),
                 'tone' => $validated['decision'] === 'approved' ? Notification::TONE_SUCCESS : Notification::TONE_DANGER,
                 'action_url' => route('document-requests.index'),
                 'is_read' => false,
-            ]);
+            ]), 'Submission '.str_replace('_', ' ', $validated['decision']).': '.$recipient->request->title);
         });
         return back()->with('success', $validated['decision'] === 'approved' ? 'Submission approved.' : 'Correction request sent.');
     }

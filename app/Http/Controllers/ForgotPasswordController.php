@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
+use App\Services\EmailBindingService;
+use App\Services\PasswordResetLinkService;
 use App\Services\PasswordResetRequestService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -11,8 +14,40 @@ use Illuminate\Validation\ValidationException;
 
 class ForgotPasswordController extends Controller
 {
-    public function __construct(private PasswordResetRequestService $service)
+    public function __construct(
+        private PasswordResetRequestService $service,
+        private PasswordResetLinkService $links,
+    ) {
+    }
+
+    public function showReset(string $token)
     {
+        if (Auth::check() || !$this->links->findValid($token)) {
+            return redirect()->route('password.forgot.show')
+                ->withErrors(['username' => 'This reset link is invalid, already used, or expired. Request a new one below.']);
+        }
+
+        return response()->view('auth.reset-password', ['token' => $token])->withHeaders([
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+            'Referrer-Policy' => 'no-referrer',
+        ]);
+    }
+
+    public function reset(Request $request, string $token)
+    {
+        $data = $request->validate([
+            'password' => 'required|string|min:8|max:40|confirmed',
+        ]);
+
+        $link = $this->links->findValid($token);
+        if (!$link) {
+            return redirect()->route('password.forgot.show')
+                ->withErrors(['username' => 'This reset link is invalid, already used, or expired. Request a new one below.']);
+        }
+
+        $this->links->reset($link, $data['password'], $request->ip());
+
+        return redirect()->route('login')->with('success', 'Your password was changed. Sign in with your new password.');
     }
 
     public function show()
@@ -55,6 +90,15 @@ class ForgotPasswordController extends Controller
             ])->status(429);
         }
         RateLimiter::hit($perUserKey, 3600);
+
+        // Confirmed email → self-service link. No confirmed email, or the email could
+        // not be sent → the existing Dean/Admin request queue (temporary password).
+        $account = User::where('username', $username)->first();
+        if ($this->links->canUseEmail($account) && $this->links->sendLink($account, $request->ip())) {
+            return redirect()->route('password.forgot.show')->with('success',
+                'We emailed a password reset link to '.EmailBindingService::mask($account->email).'. It expires in '
+                .PasswordResetLinkService::MINUTES.' minutes. Check your spam folder if you do not see it.');
+        }
 
         $outcome = $this->service->submitRequest($username, $request->ip());
 

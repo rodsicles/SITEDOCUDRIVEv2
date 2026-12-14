@@ -52,7 +52,37 @@ class User extends Authenticatable
             'must_change_password' => 'boolean',
             'password_changed_at' => 'datetime',
             'last_seen_at' => 'datetime',
+            'email_prompt_snoozed_until' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Any email change (profile, Dean/Coordinator edit, account creation) must be
+        // confirmed again by its owner before the system emails it.
+        static::saving(function (User $user) {
+            if ($user->isDirty('email')) {
+                $user->email = filled($user->email) ? trim((string) $user->email) : null;
+                if (!$user->isDirty('email_verified_at') || $user->email === null) {
+                    $user->email_verified_at = null;
+                }
+            }
+        });
+    }
+
+    /** linked = confirmed email; pending = email added but not confirmed; none = no email. */
+    public function emailStatus(): string
+    {
+        return match (true) {
+            blank($this->email) => 'none',
+            $this->email_verified_at === null => 'pending',
+            default => 'linked',
+        };
+    }
+
+    public function hasConfirmedEmail(): bool
+    {
+        return $this->emailStatus() === 'linked';
     }
 
     public function role()

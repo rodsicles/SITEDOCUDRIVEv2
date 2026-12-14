@@ -115,4 +115,19 @@ return [
         'name' => env('MAIL_FROM_NAME', 'Example'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | SITE DocuDrive email notifications
+    |--------------------------------------------------------------------------
+    |
+    | Major in-app notifications are also emailed (queued) to users with a
+    | confirmed email. Set MAIL_NOTIFICATIONS_ENABLED=false to stop them
+    | without touching the mailer. Reminder offsets are days before due.
+    |
+    */
+
+    'notifications_enabled' => (bool) env('MAIL_NOTIFICATIONS_ENABLED', true),
+
+    'reminder_days' => [3, 1],
+
 ];

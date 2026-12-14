@@ -184,17 +184,13 @@ class TeachingGuideController extends Controller
             $label = $uploadedCount === 1
                 ? "\"{$validated['title']}\" ({$folder->folder_name})"
                 : "{$uploadedCount} teaching guides in \"{$folder->folder_name}\"";
-            $this->notificationService->notifyMany(
-                $recipientIds,
-                "New teaching guide shared: {$label}.",
-                null,
-                null,
-                function (\App\Models\User $recipient) {
-                    $prefix = $recipient->isProgramCoordinator() ? 'coordinator' : 'faculty';
+            $urlFor = function (\App\Models\User $recipient) {
+                $prefix = $recipient->isProgramCoordinator() ? 'coordinator' : 'faculty';
 
-                    return route($prefix.'.teaching-guides.index');
-                },
-            );
+                return route($prefix.'.teaching-guides.index');
+            };
+            $this->notificationService->notifyMany($recipientIds, "New teaching guide shared: {$label}.", null, null, $urlFor);
+            app(\App\Services\EmailNotificationService::class)->send($recipientIds, 'Teaching guide shared with you', "New teaching guide shared: {$label}.", null, $urlFor);
         }
 
         $msg = $uploadedCount === 1

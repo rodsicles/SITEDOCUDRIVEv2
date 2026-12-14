@@ -303,8 +303,9 @@ class TeacherLoadService
             'activity' => \Illuminate\Support\Str::limit("Teacher's Load #{$load->id}: {$action}".($reason ? ' — '.$reason : ''), 250),
             'activity_type' => 'teacher_load_'.$action, 'visibility' => 'own']);
         if (in_array($action, ['finalized', 'revision_published', 'void'], true)) {
-            \App\Models\Notification::create(['user_id' => $load->employee->user_id,
-                'message' => "Your Teacher's Load was ".str_replace('_', ' ', $action).'.', 'action_url' => route('teacher-loads.index')]);
+            app(EmailNotificationService::class)->mirror(\App\Models\Notification::create(['user_id' => $load->employee->user_id,
+                'message' => "Your Teacher's Load was ".str_replace('_', ' ', $action).'.', 'action_url' => route('teacher-loads.index')]),
+                "Teacher's Load ".str_replace('_', ' ', $action));
         }
     }
 }

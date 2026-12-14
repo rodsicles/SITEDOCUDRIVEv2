@@ -599,17 +599,14 @@ class DocumentService
                 ? "\"{$primaryTitle}\""
                 : "{$uploadedCount} document(s)";
             $categoryLabel = (string) ($category ?? 'Documents');
-            $this->notificationService->notifyMany(
-                $recipientIds,
-                "New shared document: {$label} in {$categoryLabel}. Click to open.",
-                null,
-                null,
-                fn (\App\Models\User $recipient) => $this->notificationService->documentsActionUrl(
-                    $recipient,
-                    $categoryLabel,
-                    $linkDocumentId,
-                ),
+            $sharedMessage = "New shared document: {$label} in {$categoryLabel}. Click to open.";
+            $sharedUrl = fn (\App\Models\User $recipient) => $this->notificationService->documentsActionUrl(
+                $recipient,
+                $categoryLabel,
+                $linkDocumentId,
             );
+            $this->notificationService->notifyMany($recipientIds, $sharedMessage, null, null, $sharedUrl);
+            app(EmailNotificationService::class)->send($recipientIds, "Document shared with you: {$label}", $sharedMessage, null, $sharedUrl);
         }
 
         $activity = $submittedForApproval

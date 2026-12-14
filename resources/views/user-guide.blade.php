@@ -313,7 +313,8 @@
         <li>Click <strong>Edit</strong> on a profile to update employee information.</li>
         <li>Use <strong>search or filters</strong> to find someone by name or program.</li>
         <li>Use <strong>Create Admin</strong> to add an Admin who handles day-to-day oversight when you are busy. Only you can create, deactivate, or reset Admin accounts.</li>
-        <li>If you forget your own password, use <strong>Forgot Password</strong> on the login page; an Admin will give you a temporary password.</li>
+        <li>If you forget your own password, use <strong>Forgot Password</strong> on the login page. With a confirmed email you get a reset link; otherwise an Admin will give you a temporary password.</li>
+        <li>The <strong>Email</strong> column and filters in the Employee Directory show who has not confirmed an email yet, so you can remind them to link one.</li>
         @elseif($isAdmin)
         <li>Use <strong>Create Faculty</strong> to add faculty accounts. Coordinator and Admin accounts are created by the Dean.</li>
         <li>On a faculty profile, use <strong>Edit</strong>, <strong>Deactivate</strong>, or <strong>Generate temporary password</strong> when a faculty member forgets their password. The password is shown once; give it to them in person.</li>
@@ -573,7 +574,8 @@
         <li>Review your account information and <strong>Current teaching assignments</strong> for this semester.</li>
         <li>Subjects assigned before a timetable was prepared still appear by name. Sections, days, times, and rooms appear after the Dean or Program Coordinator finalizes your <strong>Teacher's Load</strong>.</li>
         <li>Use the <strong>Teacher's Load</strong> link to view your assignments and download finalized loads. Ask the Dean or Program Coordinator to update subjects or prepare upcoming schedules.</li>
-        <li>Update your email under <strong>Personal details</strong>, or use <strong>Change photo</strong> to upload a profile picture.</li>
+        <li>Add your email under <strong>Personal details</strong> and open the confirmation link we send. Once confirmed, document requests, due-date reminders (3 days and 1 day before), submission updates, and announcements also arrive by email, and you can reset your own password from the login page.</li>
+        <li>Use <strong>Change photo</strong> to upload a profile picture.</li>
         <li>To change your <strong>password</strong>, open the Password tab, enter your current and new passwords, confirm the new password, and save.</li>
     </ol>
     <div class="guide-tip"><i class="fas fa-lightbulb mr-1"></i> <strong>Tip:</strong> Keep your contact information current so the Dean and coordinators can reach you.</div>

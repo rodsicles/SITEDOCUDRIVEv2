@@ -176,11 +176,23 @@
                     @endif
 
                     <div class="profile-panel__field {{ $canEditEmployeeNo ? '' : 'profile-panel__field--wide' }}">
-                        <label for="profileEmail">Email address <span class="profile-panel__optional">(optional)</span></label>
+                        @php $emailStatus = $user->emailStatus(); @endphp
+                        <label for="profileEmail">
+                            Email address
+                            @include('partials.email-status-badge', ['status' => $emailStatus])
+                        </label>
                         <input type="email" id="profileEmail" name="email" maxlength="45"
                                class="form-control @error('email') is-invalid @enderror"
-                               value="{{ old('email', $user->email) }}" placeholder="you@example.com" autocomplete="email">
+                               value="{{ old('email', $user->email) }}" placeholder="you@gmail.com" autocomplete="email">
                         @error('email')<small class="profile-panel__error">{{ $message }}</small>@enderror
+                        @if($emailStatus === 'linked')
+                            <small class="profile-panel__note">Confirmed. Document requests, due-date reminders, submission updates, and announcements are emailed here, and you can reset your password by email.</small>
+                        @elseif($emailStatus === 'pending')
+                            <small class="profile-panel__note">Not confirmed yet. Open the link we emailed you, or
+                                <button type="submit" form="emailResendForm" class="email-status-resend">resend confirmation link</button>.</small>
+                        @else
+                            <small class="profile-panel__note">Add your email and confirm it so you don't miss document requests, due dates, and announcements, and so you can reset your own password.</small>
+                        @endif
                     </div>
 
                     @if($canEditEmployeeNo)
@@ -205,6 +217,8 @@
             </button>
         </footer>
     </form>
+
+    <form id="emailResendForm" action="{{ route('profile.email.resend') }}" method="POST" hidden>@csrf</form>
 
     {{-- Password --}}
     <form action="{{ route('profile.change-password') }}" method="POST"

@@ -49,6 +49,18 @@ Route::post('/password/forgot', [ForgotPasswordController::class, 'submit'])
     ->middleware('throttle:10,60')
     ->name('password.forgot.submit');
 
+// Email binding confirmation (signed link from the email; no sign-in needed) and
+// one-time email password-reset links for accounts with a confirmed email.
+Route::get('/email/confirm/{user}/{hash}', [\App\Http\Controllers\EmailBindingController::class, 'verify'])
+    ->middleware(['signed', 'throttle:10,1'])
+    ->name('email-binding.verify');
+Route::get('/password/reset/{token}', [ForgotPasswordController::class, 'showReset'])
+    ->middleware('throttle:20,1')
+    ->name('password.email-reset.show');
+Route::post('/password/reset/{token}', [ForgotPasswordController::class, 'reset'])
+    ->middleware('throttle:10,1')
+    ->name('password.email-reset.update');
+
 // Mandatory password-change gate (locked overlay) for accounts created by an
 // admin with a temporary password. Throttled to mitigate temp-password brute force.
 Route::middleware('auth')->group(function () {
@@ -142,6 +154,8 @@ Route::middleware(['auth', 'no.back'])->prefix('profile')->name('profile.')->gro
     Route::post('/update', [ProfileController::class, 'update'])->middleware('throttle:10,1')->name('update');
     Route::post('/avatar', [ProfileController::class, 'uploadAvatar'])->middleware('throttle:10,1')->name('avatar');
     Route::post('/change-password', [ProfileController::class, 'changePassword'])->middleware('throttle:10,1')->name('change-password');
+    Route::post('/email/resend', [\App\Http\Controllers\EmailBindingController::class, 'resend'])->middleware('throttle:3,10')->name('email.resend');
+    Route::post('/email/remind-later', [\App\Http\Controllers\EmailBindingController::class, 'snooze'])->middleware('throttle:10,1')->name('email.snooze');
 });
 
 Route::middleware(['auth', 'no.back'])->prefix('document-filters')->name('document-filters.')->group(function () {

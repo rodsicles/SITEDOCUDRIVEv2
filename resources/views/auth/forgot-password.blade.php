@@ -31,15 +31,15 @@
         <div class="login-portal-card">
             <div class="login-portal-card-header">
                 <h2 class="login-portal-card-title">Forgot Password</h2>
-                <p class="login-portal-card-subtitle">Request a password reset from the Dean or Admin</p>
+                <p class="login-portal-card-subtitle">Reset by email, or request help from the Dean or Admin</p>
             </div>
 
             <div class="login-portal-card-body">
                 <div class="login-portal-welcome">
                     <h3 class="login-portal-welcome-title">Reset Request</h3>
                     <p class="login-portal-welcome-sub">
-                        Enter your username below. Your request will be sent to the Dean or Admin for review.
-                        Once approved, they will hand you a temporary password in person.
+                        Enter your username below. If your account has a confirmed email, we will email you a reset link.
+                        Otherwise, your request goes to the Dean or Admin, who will hand you a temporary password in person.
                     </p>
                 </div>
 
@@ -93,8 +93,8 @@
 
                 <div class="forgot-password-note">
                     <i class="fas fa-shield-alt"></i>
-                    For security, your existing password will be replaced with a one-time temporary
-                    password the Dean or Admin issues to you. You will be required to change it on first login.
+                    Email reset links work once and expire in 60 minutes. Without a confirmed email, the Dean or Admin
+                    issues a one-time temporary password that you must change on first login.
                 </div>
             </div>
         </div>

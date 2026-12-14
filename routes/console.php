@@ -50,3 +50,5 @@ Artisan::command('storage:verify-uploads', function () {
 Schedule::command('folders:create-school-year')->yearlyOn(8, 10, '00:05');
 Schedule::command('recycle-bin:purge --days=30')->dailyAt('02:00');
 Schedule::command('documents:index-content')->hourly()->withoutOverlapping();
+// Due-date reminders (in-app + email) 3 days and 1 day before; once per person per deadline.
+Schedule::command('notifications:due-reminders')->dailyAt('07:00')->withoutOverlapping();

@@ -14449,3 +14449,21 @@ dialog.ui-dialog.ui-dialog--versions { width: min(36rem, calc(100vw - 32px)); }
     .sboard[data-tab="teaching-guides"] .sboard__table tbody td:nth-of-type(2)::before { content: "LB · Lab Manual"; }
     .sboard__legend-hint { margin-left: 0; width: 100%; }
 }
+
+/* Email notifications: link-your-email banner and binding status pills (2026-12-14) */
+.email-link-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; margin-bottom: 1.25rem; padding: 0.85rem 1rem; border: 1px solid var(--site-border); border-left: 4px solid var(--site-info); background: var(--site-info-soft); color: var(--site-text); }
+.email-link-banner__icon { color: var(--site-info); font-size: 1.15rem; }
+.email-link-banner__text { display: flex; flex: 1 1 18rem; flex-direction: column; gap: 0.15rem; font-size: 0.85rem; }
+.email-link-banner__text strong { color: var(--site-heading); }
+.email-link-banner__text span { color: var(--site-muted); }
+.email-link-banner__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.email-link-banner__actions form { margin: 0; }
+.email-status { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: 0.35rem; padding: 0.1rem 0.45rem; border: 1px solid var(--site-border); font-size: 0.7rem; font-weight: 600; white-space: nowrap; vertical-align: middle; }
+.email-status--linked { color: var(--site-primary); background: var(--site-surface-selected); border-color: var(--site-border-strong); }
+.email-status--pending { color: var(--site-warning); background: var(--site-warning-soft); }
+.email-status--none { color: var(--site-muted); background: var(--site-surface-subtle); }
+td > .email-status { margin-left: 0; }
+.email-status-resend { padding: 0; border: 0; background: none; color: var(--site-primary); font: inherit; text-decoration: underline; cursor: pointer; }
+.email-status-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0 1rem 0.75rem; font-size: 0.8rem; color: var(--site-muted); }
+.email-status-summary a { color: var(--site-primary); font-weight: 600; text-decoration: none; }
+.email-status-summary a.is-active { text-decoration: underline; }

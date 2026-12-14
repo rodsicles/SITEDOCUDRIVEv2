@@ -17,6 +17,7 @@
                 <i class="fas fa-user-plus"></i> Create Faculty
             </a>
         </div>
+        @include('partials.email-status-summary', ['counts' => $emailCounts, 'filter' => $emailFilter, 'baseRoute' => route('coordinator.faculty')])
 
         <table class="data-table">
             <thead>
@@ -34,7 +35,7 @@
                 <tr>
                     <td><strong>{{ $faculty->employee->employee_no ?? 'N/A' }}</strong></td>
                     <td>{{ $faculty->employee->full_name ?? 'N/A' }}</td>
-                    <td>{{ $faculty->email }}</td>
+                    <td>@include('partials.email-status-badge', ['status' => $faculty->emailStatus()])</td>
                     <td>@include('partials.program-name', ['program' => $faculty->employee->program ?? null])</td>
                     <td>
                         <a href="{{ route('coordinator.faculty-profile', $faculty->employee->employee_id) }}" class="btn btn-primary text-xs px-4 py-2">

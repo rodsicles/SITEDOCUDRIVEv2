@@ -138,12 +138,16 @@ class CoordinatorController extends Controller
         return 'coordinator.notifications';
     }
 
-    public function faculty()
+    public function faculty(Request $request)
     {
+        $emailFilter = in_array($request->query('email'), \App\Services\EmailBindingService::STATUSES, true) ? $request->query('email') : null;
+        $emailCounts = \App\Services\EmailBindingService::userCounts($this->scopedFacultyQuery()->where('status', 'Active'));
         $facultyMembers = $this->scopedFacultyQuery()
+            ->when($emailFilter, fn ($q) => \App\Services\EmailBindingService::filterUsers($q->where('status', 'Active'), $emailFilter))
             ->latest('created_at')
-            ->paginate(15);
-        return view('coordinator.faculty', compact('facultyMembers'));
+            ->paginate(15)
+            ->withQueryString();
+        return view('coordinator.faculty', compact('facultyMembers', 'emailFilter', 'emailCounts'));
     }
 
     public function createFaculty()

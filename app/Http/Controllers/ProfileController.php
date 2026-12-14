@@ -33,11 +33,11 @@ class ProfileController extends Controller
         $canEditEmployeeNo = $user->isDean();
 
         $rules = [
-            // Email is optional (no SMTP wired up) and not enforced unique
-            // because the system uses username for identity. Once SMTP lands
-            // we may re-introduce uniqueness then.
+            // Optional and not unique: identity is the username. A new or changed
+            // email stays unconfirmed (no notifications) until its owner confirms it.
             'email' => 'nullable|email|max:45',
         ];
+        $previousEmail = $user->email;
 
         if ($canEditFullName) {
             $rules += $employee
@@ -82,6 +82,13 @@ class ProfileController extends Controller
             'activity_type' => 'profile_update',
             'visibility' => 'own',
         ]);
+
+        $user->refresh();
+        if (filled($user->email) && mb_strtolower((string) $user->email) !== mb_strtolower((string) $previousEmail)) {
+            return redirect()->back()->with(...app(\App\Services\EmailBindingService::class)->sendConfirmation($user)
+                ? ['success', 'Profile saved. We sent a confirmation link to '.$user->email.'. Open it to start receiving email notifications.']
+                : ['error', 'Profile saved, but the confirmation email could not be sent. Use "Resend confirmation link" later.']);
+        }
 
         return redirect()->back()->with('success', 'Profile updated successfully');
     }

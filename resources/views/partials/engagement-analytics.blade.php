@@ -2,215 +2,234 @@
     $eFilters = $engagementFilters ?? [];
     $isFaculty = auth()->user()->isFaculty();
     $isDeanOrSec = auth()->user()->isDeanOrSecretary();
-    $maxWeekly = max(($weeklyTrend ?? collect())->max('actions') ?: 1, 1);
+    $weekly = ($weeklyTrend ?? collect())->values();
+    $weeklyPayload = [
+        'labels' => $weekly->pluck('week')->all(),
+        'actions' => $weekly->pluck('actions')->all(),
+        'users' => $weekly->pluck('active_users')->all(),
+        'showUsers' => !$isFaculty,
+    ];
+    $ov = $engagementOverview ?? null;
+    $k = $ov['kpis'] ?? null;
+    // Breakdown: top 5 types, the rest folded into "Other".
+    $breakdown = ($activityBreakdown ?? collect())->values();
+    $breakdownTotal = max((int) $breakdown->sum('count'), 1);
+    $top = $breakdown->take(5)->map(fn ($b) => ['label' => $b['type'], 'count' => $b['count']]);
+    if ($breakdown->count() > 5) {
+        $top->push(['label' => 'Other', 'count' => (int) $breakdown->slice(5)->sum('count')]);
+    }
+    $donutPayload = ['labels' => $top->pluck('label')->all(), 'values' => $top->pluck('count')->all()];
+    $statusLabels = \App\Services\EngagementAnalyticsService::STATUSES;
+    $people = $ov['people'] ?? [];
+    $roleCounts = collect($people)->countBy('role');
+    // Person dialog data (same scope as the table); rendered as JSON, read with textContent.
+    $engageData = [
+        'people' => collect($people)->keyBy('id')->map(fn ($p) => [
+            'name' => $p['name'], 'role' => $p['role'], 'program' => $p['program'],
+            'status' => $statusLabels[$p['status']], 'last' => $p['lastActiveLabel'], 'weekly' => $p['weekly'],
+        ])->all(),
+        'recent' => $ov['recent'] ?? [],
+        'weeks' => $ov['weekLabels'] ?? [],
+    ];
+    $fmtChange = function (?float $change, string $unit = ' pts') {
+        if ($change === null) {
+            return null;
+        }
+
+        return ['text' => ($change > 0 ? '▲ ' : ($change < 0 ? '▼ ' : '')).abs($change).$unit, 'class' => $change > 0 ? 'is-up' : ($change < 0 ? 'is-down' : '')];
+    };
 @endphp
 
 <section class="analytics-section content-card mb-0" aria-labelledby="engagement-heading">
-    <div class="card-header">
+    <div class="card-header flex flex-wrap items-center justify-between gap-3">
         <div>
             <h3 id="engagement-heading" class="card-title">Engagement and activity</h3>
             <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">{{ $engagementScopeLabel ?? '' }}</p>
         </div>
-    </div>
-
-    @if($isFaculty)
-    <div class="p-4">
-        <h4>Your activity vs program average</h4>
-        @php
-            $my = $myEngagementStats ?? [];
-            $avg = $departmentAvgStats ?? [];
-            $metrics = [
-                ['label' => 'Total Actions', 'key' => 'total_actions'],
-                ['label' => 'Logins', 'key' => 'logins'],
-                ['label' => 'Uploads', 'key' => 'uploads'],
-                ['label' => 'Document Views', 'key' => 'document_views'],
-                ['label' => 'Notifications Read', 'key' => 'notifications_read'],
-                ['label' => 'Read Rate', 'key' => 'read_rate'],
-            ];
-        @endphp
-        <div class="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6">
-            @foreach($metrics as $m)
-            @php
-                $myVal = $my[$m['key']] ?? 0;
-                $avgVal = $avg[$m['key']] ?? 0;
-                $suffix = $m['key'] === 'read_rate' ? '%' : '';
-                $better = $myVal >= $avgVal;
-            @endphp
-            <div class="analytics-metric">
-                <div class="analytics-metric__label">{{ $m['label'] }}</div>
-                <div class="analytics-metric__value">{{ number_format($myVal) }}{{ $suffix }}</div>
-                <div class="analytics-metric__hint">
-                    Dept avg: {{ number_format($avgVal) }}{{ $suffix }}
-                    @if($better)
-                        · at or above average
-                    @else
-                        · below average
-                    @endif
-                </div>
-            </div>
-            @endforeach
-        </div>
-
-        <h4>Weekly activity</h4>
-        @if(($weeklyTrend ?? collect())->isNotEmpty())
-        <div>
-            @foreach($weeklyTrend as $point)
-            <div class="ui-meter">
-                <div class="ui-meter__row">
-                    <span class="ui-meter__label">{{ $point['week'] }}</span>
-                    <span class="ui-meter__value">{{ $point['actions'] }} actions</span>
-                </div>
-                <div class="ui-meter__track" aria-hidden="true">
-                    <div class="ui-meter__fill" style="width: {{ ($point['actions'] / $maxWeekly) * 100 }}%;"></div>
-                </div>
-            </div>
-            @endforeach
-        </div>
-        @else
-            @include('partials.ui.empty-state', ['title' => 'No weekly activity', 'text' => 'No activity data for this period.'])
+        @if(!$isFaculty && $people !== [])
+            <a href="{{ route('analytics.engagement.export', array_filter(['school_year' => $eFilters['school_year'] ?? null, 'program' => $eFilters['program'] ?? null])) }}" class="btn btn-secondary btn-sm" data-engage-export><i class="fas fa-file-csv" aria-hidden="true"></i> Export CSV</a>
         @endif
     </div>
 
+    @if($isFaculty)
+    @php
+        $my = $myEngagementStats ?? [];
+        $avg = $departmentAvgStats ?? [];
+        $metrics = [
+            ['label' => 'Actions', 'key' => 'total_actions'],
+            ['label' => 'Logins', 'key' => 'logins'],
+            ['label' => 'Uploads', 'key' => 'uploads'],
+            ['label' => 'Documents viewed', 'key' => 'document_views'],
+            ['label' => 'Notifications read', 'key' => 'read_rate', 'suffix' => '%'],
+        ];
+    @endphp
+    <div class="engage-kpis">
+        @foreach($metrics as $m)
+        @php $myVal = $my[$m['key']] ?? 0; $avgVal = $avg[$m['key']] ?? 0; $suffix = $m['suffix'] ?? ''; @endphp
+        <div class="engage-kpi">
+            <span class="engage-kpi__label">{{ $m['label'] }}</span>
+            <b class="engage-kpi__value">{{ number_format($myVal) }}{{ $suffix }}</b>
+            <span class="engage-kpi__hint">Program avg {{ number_format($avgVal) }}{{ $suffix }} · <span class="compliance-delta {{ $myVal >= $avgVal ? 'is-up' : 'is-down' }}">{{ $myVal >= $avgVal ? 'at or above' : 'below' }}</span></span>
+        </div>
+        @endforeach
+    </div>
+    <div class="engage-charts engage-charts--single">
+        <figure class="engage-chart">
+            <div class="engage-chart__head">
+                <figcaption>{{ $isFaculty ? 'Your weekly activity' : 'Weekly activity' }}<span class="compliance-chart__sub">Actions per week · dashed line = average</span></figcaption>
+                @if($weekly->count() > 4)
+                <div class="engage-seg" role="group" aria-label="Weeks shown">
+                    <button type="button" data-engage-range="4" aria-pressed="false">4 wks</button>
+                    @if($weekly->count() > 12)<button type="button" data-engage-range="12" aria-pressed="true">12 wks</button>@endif
+                    <button type="button" data-engage-range="all" aria-pressed="{{ $weekly->count() > 12 ? 'false' : 'true' }}">S.Y.</button>
+                </div>
+                @endif
+            </div>
+            @if($weekly->isNotEmpty())
+            <div class="engage-chart__canvas"><canvas data-engage-chart="weekly" data-chart="{{ json_encode($weeklyPayload) }}" data-range="{{ $weekly->count() > 12 ? '12' : 'all' }}" role="img" aria-label="Actions per week{{ $isFaculty ? '' : ' with active users in the tooltip' }}"></canvas></div>
+            <details class="compliance-chart__table">
+                <summary>View as table</summary>
+                <table class="data-table"><thead><tr><th scope="col">Week of</th><th scope="col">Actions</th>@unless($isFaculty)<th scope="col">Active users</th>@endunless</tr></thead><tbody>
+                    @foreach($weekly as $w)<tr><th scope="row">{{ $w['week'] }}</th><td>{{ $w['actions'] }}</td>@unless($isFaculty)<td>{{ $w['active_users'] }}</td>@endunless</tr>@endforeach
+                </tbody></table>
+            </details>
+            @else
+            <p class="compliance-chart__empty">No activity recorded for this school year yet.</p>
+            @endif
+        </figure>
+    </div>
+
     @else
-    <div class="analytics-grid">
-        <div>
-            <h4>Faculty activity</h4>
-            @if(($facultyLeaderboard ?? collect())->isNotEmpty())
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>#</th>
-                        <th>Faculty</th>
-                        <th>Program</th>
-                        <th>Actions</th>
-                        <th>Logins</th>
-                        <th>Uploads</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($facultyLeaderboard as $row)
-                    <tr>
-                        <td>{{ $row['rank'] }}</td>
-                        <td><strong>{{ $row['name'] }}</strong></td>
-                        <td>{{ $row['program'] }}</td>
-                        <td>{{ number_format($row['actions']) }}</td>
-                        <td>{{ $row['logins'] }}</td>
-                        <td>{{ $row['uploads'] }}</td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
-            @else
-                @include('partials.ui.empty-state', ['title' => 'No faculty activity', 'text' => 'No faculty activity for this period.'])
-            @endif
+    @if($k)
+    <div class="engage-kpis">
+        @php
+            $tiles = [
+                ['label' => 'Active users', 'value' => $k['active']['rate'].'%', 'hint' => $k['active']['count'].' of '.$k['total'].' active in the last 7 days', 'change' => $fmtChange($k['active']['change'])],
+                ['label' => 'Actions', 'value' => number_format($k['actions']['count']), 'hint' => number_format($k['actions']['last7']).' in the last 7 days', 'change' => $fmtChange($k['actions']['change'], '%')],
+                ['label' => 'Uploaded this S.Y.', 'value' => $k['uploaded']['rate'].'%', 'hint' => $k['uploaded']['count'].' of '.$k['total'].' people', 'change' => $fmtChange($k['uploaded']['change'])],
+                ['label' => 'Never uploaded', 'value' => $k['neverUploaded']['rate'].'%', 'hint' => $k['neverUploaded']['count'].' of '.$k['total'].' people', 'change' => null],
+            ];
+        @endphp
+        @foreach($tiles as $tile)
+        <div class="engage-kpi">
+            <span class="engage-kpi__label">{{ $tile['label'] }}</span>
+            <b class="engage-kpi__value">{{ $tile['value'] }}</b>
+            <span class="engage-kpi__hint">{{ $tile['hint'] }}@if($tile['change']) · <span class="compliance-delta {{ $tile['change']['class'] }}">{{ $tile['change']['text'] }}</span> vs prior week @endif</span>
         </div>
+        @endforeach
+    </div>
+    @endif
 
-        <div>
-            <h4>Coordinator activity</h4>
-            @if(($coordinatorLeaderboard ?? collect())->isNotEmpty())
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>#</th>
-                        <th>Coordinator</th>
-                        <th>Program</th>
-                        <th>Actions</th>
-                        <th>Logins</th>
-                        <th>Uploads</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($coordinatorLeaderboard as $row)
-                    <tr>
-                        <td>{{ $row['rank'] }}</td>
-                        <td><strong>{{ $row['name'] }}</strong></td>
-                        <td>{{ $row['program'] }}</td>
-                        <td>{{ number_format($row['actions']) }}</td>
-                        <td>{{ $row['logins'] }}</td>
-                        <td>{{ $row['uploads'] }}</td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
+    <div class="engage-charts">
+        <figure class="engage-chart">
+            <div class="engage-chart__head">
+                <figcaption>{{ $isFaculty ? 'Your weekly activity' : 'Weekly activity' }}<span class="compliance-chart__sub">Actions per week · dashed line = average</span></figcaption>
+                @if($weekly->count() > 4)
+                <div class="engage-seg" role="group" aria-label="Weeks shown">
+                    <button type="button" data-engage-range="4" aria-pressed="false">4 wks</button>
+                    @if($weekly->count() > 12)<button type="button" data-engage-range="12" aria-pressed="true">12 wks</button>@endif
+                    <button type="button" data-engage-range="all" aria-pressed="{{ $weekly->count() > 12 ? 'false' : 'true' }}">S.Y.</button>
+                </div>
+                @endif
+            </div>
+            @if($weekly->isNotEmpty())
+            <div class="engage-chart__canvas"><canvas data-engage-chart="weekly" data-chart="{{ json_encode($weeklyPayload) }}" data-range="{{ $weekly->count() > 12 ? '12' : 'all' }}" role="img" aria-label="Actions per week{{ $isFaculty ? '' : ' with active users in the tooltip' }}"></canvas></div>
+            <details class="compliance-chart__table">
+                <summary>View as table</summary>
+                <table class="data-table"><thead><tr><th scope="col">Week of</th><th scope="col">Actions</th>@unless($isFaculty)<th scope="col">Active users</th>@endunless</tr></thead><tbody>
+                    @foreach($weekly as $w)<tr><th scope="row">{{ $w['week'] }}</th><td>{{ $w['actions'] }}</td>@unless($isFaculty)<td>{{ $w['active_users'] }}</td>@endunless</tr>@endforeach
+                </tbody></table>
+            </details>
             @else
-                @include('partials.ui.empty-state', ['title' => 'No coordinator activity', 'text' => 'No coordinator activity for this period.'])
+            <p class="compliance-chart__empty">No activity recorded for this school year yet.</p>
             @endif
-        </div>
+        </figure>
+
+        <figure class="engage-chart">
+            <figcaption>Activity breakdown<span class="compliance-chart__sub">Share of all actions by type</span></figcaption>
+            @if($breakdown->isNotEmpty())
+            <div class="engage-donut">
+                <div class="engage-donut__canvas"><canvas data-engage-chart="donut" data-chart="{{ json_encode($donutPayload) }}" role="img" aria-label="Share of actions by type"></canvas></div>
+                <ul class="engage-legend">
+                    @foreach($top as $i => $item)
+                    <li><i class="engage-legend__swatch" data-swatch="{{ $i }}" aria-hidden="true"></i><span>{{ $item['label'] }}</span><b>{{ round($item['count'] * 100 / $breakdownTotal, 1) }}%</b><em>{{ number_format($item['count']) }}</em></li>
+                    @endforeach
+                </ul>
+            </div>
+            <details class="compliance-chart__table">
+                <summary>View all {{ $breakdown->count() }} types</summary>
+                <table class="data-table"><tbody>
+                    @foreach($breakdown as $b)<tr><th scope="row">{{ $b['type'] }}</th><td>{{ number_format($b['count']) }}</td><td>{{ round($b['count'] * 100 / $breakdownTotal, 1) }}%</td></tr>@endforeach
+                </tbody></table>
+            </details>
+            @else
+            <p class="compliance-chart__empty">No activity recorded for this school year yet.</p>
+            @endif
+        </figure>
     </div>
 
-    <div class="analytics-grid">
-        <div>
-            <h4>Weekly activity trend</h4>
-            @if(($weeklyTrend ?? collect())->isNotEmpty())
-            <div role="img" aria-label="Weekly activity trend">
-                @foreach($weeklyTrend as $point)
-                <div class="ui-meter">
-                    <div class="ui-meter__row">
-                        <span class="ui-meter__label">{{ $point['week'] }}</span>
-                        <span class="ui-meter__value">{{ $point['actions'] }} actions · {{ $point['active_users'] }} users</span>
-                    </div>
-                    <div class="ui-meter__track" aria-hidden="true">
-                        <div class="ui-meter__fill" style="width: {{ ($point['actions'] / $maxWeekly) * 100 }}%;"></div>
-                    </div>
-                </div>
-                @endforeach
+    @if($people !== [])
+    <div class="engage-people" data-engage-people>
+        <div class="engage-people__bar">
+            <h4>People</h4>
+            <div class="engage-seg" role="group" aria-label="Role">
+                <button type="button" data-engage-role="" aria-pressed="true">All <span>{{ count($people) }}</span></button>
+                <button type="button" data-engage-role="Faculty" aria-pressed="false">Faculty <span>{{ $roleCounts['Faculty'] ?? 0 }}</span></button>
+                <button type="button" data-engage-role="Coordinator" aria-pressed="false">Coordinators <span>{{ $roleCounts['Coordinator'] ?? 0 }}</span></button>
             </div>
-            @else
-                @include('partials.ui.empty-state', ['title' => 'No weekly data', 'text' => 'No weekly data for this period.'])
-            @endif
+            <label class="engage-people__search"><span class="sr-only">Search people</span><input type="search" class="form-control" placeholder="Search name or program" data-engage-search autocomplete="off"></label>
         </div>
-
-        <div>
-            <h4>Activity breakdown</h4>
-            @php $maxBreakdown = max(($activityBreakdown ?? collect())->max('count') ?: 1, 1); @endphp
-            @if(($activityBreakdown ?? collect())->isNotEmpty())
-            <div>
-                @foreach($activityBreakdown as $item)
-                <div class="ui-meter">
-                    <div class="ui-meter__row">
-                        <span class="ui-meter__label">{{ $item['type'] }}</span>
-                        <span class="ui-meter__value">{{ number_format($item['count']) }}</span>
-                    </div>
-                    <div class="ui-meter__track" aria-hidden="true">
-                        <div class="ui-meter__fill" style="width: {{ ($item['count'] / $maxBreakdown) * 100 }}%;"></div>
-                    </div>
-                </div>
-                @endforeach
-            </div>
-            @else
-                @include('partials.ui.empty-state', ['title' => 'No activity data', 'text' => 'No activity data for this period.'])
-            @endif
-        </div>
-    </div>
-
-    @if(($inactiveUsers ?? collect())->isNotEmpty())
-    <div class="p-4 pt-0">
-        <h4>Inactive users <span class="badge badge-danger ml-2">{{ $inactiveUsers->count() }}</span></h4>
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>Program</th>
-                    <th>Last Activity</th>
-                </tr>
-            </thead>
+        <div class="overflow-x-auto">
+        <table class="data-table engage-table">
+            <thead><tr>
+                <th scope="col"><button type="button" data-engage-sort="name">Name</button></th>
+                <th scope="col">Program</th>
+                <th scope="col"><button type="button" data-engage-sort="status">Status</button></th>
+                <th scope="col"><button type="button" data-engage-sort="last">Last active</button></th>
+                <th scope="col" class="is-num"><button type="button" data-engage-sort="logins">Logins</button></th>
+                <th scope="col" class="is-num"><button type="button" data-engage-sort="uploads">Uploads</button></th>
+                <th scope="col"><button type="button" data-engage-sort="actions" aria-sort="descending">Actions</button></th>
+            </tr></thead>
             <tbody>
-                @foreach($inactiveUsers->take(10) as $user)
-                <tr>
-                    <td><strong>{{ $user['name'] }}</strong></td>
-                    <td>{{ $user['program'] }}</td>
-                    <td>
-                        @if($user['last_activity'])
-                            {{ \Carbon\Carbon::parse($user['last_activity'])->diffForHumans() }}
-                        @else
-                            Never
-                        @endif
-                    </td>
+            @foreach($people as $i => $p)
+                <tr data-row data-role="{{ $p['role'] }}" data-name="{{ mb_strtolower($p['name']) }}" data-search="{{ mb_strtolower($p['name'].' '.$p['program'].' '.$p['role']) }}" data-status="{{ array_search($p['status'], array_keys($statusLabels)) }}" data-last="{{ $p['lastActive'] ?? '' }}" data-logins="{{ $p['logins'] }}" data-uploads="{{ $p['uploads'] }}" data-actions="{{ $p['actions'] }}">
+                    <th scope="row"><button type="button" class="engage-name" data-engage-person="{{ $p['id'] }}" aria-haspopup="dialog">{{ $p['name'] }}</button><span class="engage-role">{{ $p['role'] }}</span></th>
+                    <td>{{ $p['program'] }}</td>
+                    <td><span class="engage-status engage-status--{{ $p['status'] }}">{{ $statusLabels[$p['status']] }}</span>@if($p['neverUploaded'])<span class="engage-status engage-status--noupload">No upload</span>@endif</td>
+                    <td class="engage-muted">{{ $p['lastActiveLabel'] }}</td>
+                    <td class="is-num">{{ $p['logins'] }}</td>
+                    <td class="is-num">{{ $p['uploads'] }}</td>
+                    <td><span class="engage-share"><span class="engage-share__track" aria-hidden="true"><span style="width: {{ min(100, $p['share']) }}%"></span></span><b>{{ number_format($p['actions']) }}</b><em>{{ $p['share'] }}%</em></span></td>
                 </tr>
-                @endforeach
+            @endforeach
             </tbody>
         </table>
+        </div>
+        <div class="engage-people__foot">
+            <p class="engage-muted" data-engage-count></p>
+            <button type="button" class="btn btn-secondary btn-sm" data-engage-more hidden>Show all</button>
+        </div>
+        <p class="compliance-chart__note">Active = activity in the last {{ \App\Services\EngagementAnalyticsService::ACTIVE_DAYS }} days · Quiet = {{ \App\Services\EngagementAnalyticsService::ACTIVE_DAYS + 1 }}–{{ \App\Services\EngagementAnalyticsService::QUIET_DAYS }} days · Inactive = longer or never. Click a name for recent activity.</p>
     </div>
+
+    <script type="application/json" data-engage-data>@json($engageData)</script>
+    <dialog class="ui-dialog engage-dialog" data-engage-dialog aria-labelledby="engage-person-title">
+        <header class="ui-dialog__head">
+            <div>
+                <h2 id="engage-person-title" class="ui-dialog__title" data-engage-title></h2>
+                <p class="ui-dialog__subtitle" data-engage-subtitle></p>
+            </div>
+            <button type="button" class="ui-dialog__close" data-dialog-close aria-label="Close">&times;</button>
+        </header>
+        <div class="ui-dialog__body">
+            <p class="engage-dialog__label">Actions per week, last 12 weeks</p>
+            <div class="engage-dialog__chart"><canvas data-engage-person-chart role="img" aria-label="Actions per week for this person, last 12 weeks"></canvas></div>
+            <p class="engage-dialog__label">Latest actions</p>
+            <ol class="engage-recent" data-engage-recent></ol>
+        </div>
+    </dialog>
+    @elseif($k === null)
+        <div class="p-4">@include('partials.ui.empty-state', ['title' => 'No people in scope', 'text' => 'No active Faculty or Coordinators match these filters.'])</div>
     @endif
     @endif
 </section>

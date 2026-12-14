@@ -9,16 +9,30 @@ use App\Models\Notification;
 use App\Models\SchoolYear;
 use App\Models\User;
 use App\Support\AcademicYear;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class EngagementAnalyticsService
 {
+    /** Status by last activity: Active within ACTIVE_DAYS, Quiet within QUIET_DAYS, else Inactive. */
+    public const ACTIVE_DAYS = 7;
+
+    public const QUIET_DAYS = 30;
+
+    public const STATUSES = ['active' => 'Active', 'quiet' => 'Quiet', 'inactive' => 'Inactive'];
+
+    /** Same normalised filters (school year, program scope) the section uses; for the CSV export. */
+    public function filters(User $viewer, array $input): array
+    {
+        return $this->normalizeFilters($viewer, $input);
+    }
+
     public function getEngagement(User $viewer, array $filters = []): array
     {
         $filters = $this->normalizeFilters($viewer, $filters);
-        $cacheKey = $this->cacheKey($viewer, $filters);
+        $cacheKey = 'v2_'.$this->cacheKey($viewer, $filters);
 
         return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($viewer, $filters) {
             $syId = $filters['school_year_id'];
@@ -56,8 +70,11 @@ class EngagementAnalyticsService
                 $dateRange
             );
 
+            $weeklyTrend = $this->fillWeeks($weeklyTrend);
+
             return [
                 'engagementFilters' => $filters,
+                'engagementOverview' => $this->overview($viewer, $filters, $dateRange),
                 'facultyLeaderboard' => $facultyLeaderboard,
                 'coordinatorLeaderboard' => $coordinatorLeaderboard,
                 'inactiveUsers' => $inactiveUsers,
@@ -85,7 +102,7 @@ class EngagementAnalyticsService
 
         $deptAvg = $this->departmentAverageStats($deptPeerIds, $dateRange, $filters['school_year_id']);
 
-        $weeklyTrend = $this->userWeeklyTrend($userId, $dateRange);
+        $weeklyTrend = $this->fillWeeks($this->userWeeklyTrend($userId, $dateRange));
 
         return [
             'engagementFilters' => $filters,
@@ -297,6 +314,7 @@ class EngagementAnalyticsService
             ->orderBy('yw')
             ->get()
             ->map(fn ($row) => [
+                'start' => Carbon::parse($row->week_start)->startOfWeek()->toDateString(),
                 'week' => date('M d', strtotime($row->week_start)),
                 'actions' => (int) $row->action_count,
                 'active_users' => (int) $row->active_users,
@@ -317,6 +335,7 @@ class EngagementAnalyticsService
             ->orderBy('yw')
             ->get()
             ->map(fn ($row) => [
+                'start' => Carbon::parse($row->week_start)->startOfWeek()->toDateString(),
                 'week' => date('M d', strtotime($row->week_start)),
                 'actions' => (int) $row->action_count,
                 'active_users' => 1,
@@ -336,12 +355,129 @@ class EngagementAnalyticsService
             ->whereNotNull('activity_type')
             ->groupBy('activity_type')
             ->orderByDesc('count')
-            ->limit(8)
             ->get()
             ->map(fn ($row) => [
                 'type' => ucfirst(str_replace('_', ' ', $row->activity_type)),
                 'count' => (int) $row->count,
             ]);
+    }
+
+    /**
+     * KPI tiles and the people table for the Dean office / Coordinator view.
+     * Portable SQL only (no YEARWEEK) so it also runs on the sqlite test database.
+     */
+    public function overview(User $viewer, array $filters, ?array $dateRange = null): array
+    {
+        $dateRange ??= $this->schoolYearDateRange($filters['school_year_id']);
+        [$from, $to] = [Carbon::parse($dateRange[0])->startOfDay(), Carbon::parse($dateRange[1])->endOfDay()];
+        $now = now();
+        $ids = $this->scopedUserIds($viewer, $filters['program']);
+        $total = count($ids);
+        if ($total === 0) {
+            return ['kpis' => null, 'people' => [], 'live' => false];
+        }
+        // Week-over-week changes only make sense while the school year is still running.
+        $live = $now->between($from, $to);
+        $weekAgo = $now->copy()->subDays(self::ACTIVE_DAYS);
+        $twoWeeksAgo = $now->copy()->subDays(self::ACTIVE_DAYS * 2);
+
+        $users = User::with(['employee', 'role'])->whereIn('id', $ids)->get();
+        $logs = fn () => DashboardLog::query()->whereIn('user_id', $ids);
+        $actions = $logs()->whereBetween('log_date', [$from, $to])->groupBy('user_id')->selectRaw('user_id, COUNT(*) as n')->pluck('n', 'user_id');
+        $logins = $logs()->whereBetween('log_date', [$from, $to])->where('activity_type', 'login')->groupBy('user_id')->selectRaw('user_id, COUNT(*) as n')->pluck('n', 'user_id');
+        $lastActive = $logs()->groupBy('user_id')->selectRaw('user_id, MAX(log_date) as at')->pluck('at', 'user_id');
+        $uploads = Document::query()->whereIn('uploaded_by', $ids)->whereBetween('created_at', [$from, $to])->groupBy('uploaded_by')->selectRaw('uploaded_by, COUNT(*) as n')->pluck('n', 'uploaded_by');
+        $uploadedBefore = Document::query()->whereIn('uploaded_by', $ids)->whereBetween('created_at', [$from, $weekAgo])->distinct()->pluck('uploaded_by');
+        $everUploaded = Document::query()->whereIn('uploaded_by', $ids)->distinct()->pluck('uploaded_by');
+        $activeNow = $logs()->where('log_date', '>=', $weekAgo)->distinct()->pluck('user_id');
+        $activePrev = $logs()->whereBetween('log_date', [$twoWeeksAgo, $weekAgo])->distinct()->pluck('user_id');
+        $actionsNow = $logs()->where('log_date', '>=', $weekAgo)->count();
+        $actionsPrev = $logs()->whereBetween('log_date', [$twoWeeksAgo, $weekAgo])->count();
+
+        // Last 12 weeks per person (modal sparkline) and the 10 latest actions.
+        $weeksFrom = $now->copy()->startOfWeek()->subWeeks(11);
+        $weekly = [];
+        $logs()->where('log_date', '>=', $weeksFrom)->get(['user_id', 'log_date'])->each(function ($log) use (&$weekly, $weeksFrom) {
+            $index = (int) floor($weeksFrom->diffInDays(Carbon::parse($log->log_date)->startOfWeek()) / 7);
+            $weekly[$log->user_id][$index] = ($weekly[$log->user_id][$index] ?? 0) + 1;
+        });
+        $weekLabels = collect(range(0, 11))->map(fn ($i) => $weeksFrom->copy()->addWeeks($i)->format('M j'))->all();
+
+        $sum = max(array_sum($actions->all()), 1);
+        $pct = fn (int $part) => round($part * 100 / $total, 1);
+        $people = $users->map(function (User $user) use ($actions, $logins, $uploads, $lastActive, $everUploaded, $weekly, $now, $sum) {
+            $last = $lastActive[$user->id] ?? null;
+            $days = $last ? (int) floor(Carbon::parse($last)->diffInHours($now) / 24) : null;
+            $status = match (true) {
+                $days !== null && $days < self::ACTIVE_DAYS => 'active',
+                $days !== null && $days <= self::QUIET_DAYS => 'quiet',
+                default => 'inactive',
+            };
+            $count = (int) ($actions[$user->id] ?? 0);
+
+            return [
+                'id' => $user->id,
+                'name' => $user->employee?->full_name ?: ($user->username ?? 'Unknown'),
+                'role' => $user->isProgramCoordinator() ? 'Coordinator' : 'Faculty',
+                'program' => $user->employee?->program ?? '—',
+                'actions' => $count,
+                'share' => round($count * 100 / $sum, 1),
+                'logins' => (int) ($logins[$user->id] ?? 0),
+                'uploads' => (int) ($uploads[$user->id] ?? 0),
+                'neverUploaded' => !$everUploaded->contains($user->id),
+                'lastActive' => $last ? Carbon::parse($last)->toIso8601String() : null,
+                'lastActiveLabel' => $last ? Carbon::parse($last)->diffForHumans() : 'Never',
+                'status' => $status,
+                'weekly' => array_map(fn ($i) => $weekly[$user->id][$i] ?? 0, range(0, 11)),
+            ];
+        })->sortByDesc('actions')->values();
+
+        // Latest 10 actions per person, read once for everyone in scope.
+        $recent = [];
+        $logs()->orderByDesc('log_date')->limit(max(200, $total * 10))->get(['user_id', 'activity', 'activity_type', 'log_date'])
+            ->each(function ($log) use (&$recent) {
+                if (count($recent[$log->user_id] ?? []) < 10) {
+                    $recent[$log->user_id][] = [
+                        'text' => (string) ($log->activity ?: ucfirst(str_replace('_', ' ', (string) $log->activity_type))),
+                        'when' => Carbon::parse($log->log_date)->format('M j, g:i A'),
+                    ];
+                }
+            });
+
+        $change = fn (float $nowValue, float $before) => round($nowValue - $before, 1);
+
+        return [
+            'live' => $live,
+            'weekLabels' => $weekLabels,
+            'recent' => $recent,
+            'people' => $people->all(),
+            'kpis' => [
+                'total' => $total,
+                'active' => ['count' => $activeNow->count(), 'rate' => $pct($activeNow->count()), 'change' => $live ? $change($pct($activeNow->count()), $pct($activePrev->count())) : null],
+                'actions' => ['count' => array_sum($actions->all()), 'last7' => $actionsNow, 'change' => $live && $actionsPrev > 0 ? round(($actionsNow - $actionsPrev) * 100 / $actionsPrev, 1) : null],
+                'uploaded' => ['count' => $uploads->count(), 'rate' => $pct($uploads->count()), 'change' => $live ? $change($pct($uploads->count()), $pct($uploadedBefore->count())) : null],
+                'neverUploaded' => ['count' => $total - $everUploaded->count(), 'rate' => $pct($total - $everUploaded->count())],
+            ],
+        ];
+    }
+
+    /** Fill weeks with no activity so the line chart has evenly spaced points (keys: start, week, actions, active_users). */
+    protected function fillWeeks(Collection $weeks): Collection
+    {
+        if ($weeks->count() < 2 || !isset($weeks->first()['start'])) {
+            return $weeks->values();
+        }
+        $byStart = $weeks->keyBy('start');
+        $out = collect();
+        $cursor = Carbon::parse($weeks->first()['start']);
+        $last = Carbon::parse($weeks->last()['start']);
+        while ($cursor->lte($last) && $out->count() < 60) {
+            $key = $cursor->toDateString();
+            $out->push($byStart[$key] ?? ['start' => $key, 'week' => $cursor->format('M d'), 'actions' => 0, 'active_users' => 0]);
+            $cursor->addWeek();
+        }
+
+        return $out;
     }
 
     protected function scopedUserIds(User $viewer, ?string $department, ?string $roleName = null): array

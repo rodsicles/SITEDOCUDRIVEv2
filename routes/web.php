@@ -86,6 +86,7 @@ Route::middleware(['auth', 'no.back'])->group(function () {
     Route::post('/upload-destinations/subject', [\App\Http\Controllers\UploadDestinationController::class, 'subject'])->middleware('throttle:30,1')->name('upload-destinations.subject');
     Route::post('/upload-destinations/slot', [\App\Http\Controllers\UploadDestinationController::class, 'slot'])->middleware('throttle:30,1')->name('upload-destinations.slot');
     Route::get('/analytics/compliance/export', [\App\Http\Controllers\ComplianceAnalyticsController::class, 'export'])->middleware('throttle:20,1')->name('analytics.compliance.export');
+    Route::get('/analytics/engagement/export', [\App\Http\Controllers\EngagementAnalyticsController::class, 'export'])->middleware('throttle:20,1')->name('analytics.engagement.export');
     Route::post('/analytics/compliance/remind', [\App\Http\Controllers\ComplianceAnalyticsController::class, 'remind'])->middleware('throttle:30,1')->name('analytics.compliance.remind');
     Route::post('/submission-deadlines', [\App\Http\Controllers\SubmissionDeadlineController::class, 'update'])->middleware('throttle:20,1')->name('submission-deadlines.update');
     Route::get('/document-requests', [DocumentRequestController::class, 'index'])->name('document-requests.index');

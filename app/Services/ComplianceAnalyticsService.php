@@ -30,6 +30,9 @@ use Illuminate\Support\Facades\Schema;
  */
 class ComplianceAnalyticsService
 {
+    /** Bump when the report shape changes so cached reports from an older deploy are not reused. */
+    public const CACHE_VERSION = 2;
+
     public const ITEMS = ['tos' => 'TOS', 'toq' => 'TOQ', 'tg' => 'TG', 'lb' => 'LB'];
 
     public const TERMS = AcademicHierarchyService::EQ_ASSESSMENT_FOLDERS;
@@ -73,7 +76,7 @@ class ComplianceAnalyticsService
     /** Everything the compliance section needs (cached 10 minutes per viewer + filters). */
     public function report(User $viewer, array $filters): array
     {
-        $key = 'compliance_analytics_'.md5(json_encode([$viewer->id, $viewer->role?->role_name, \App\Support\CoordinatorDepartment::programs($viewer), $filters]));
+        $key = 'compliance_analytics_v'.self::CACHE_VERSION.'_'.md5(json_encode([$viewer->id, $viewer->role?->role_name, \App\Support\CoordinatorDepartment::programs($viewer), $filters]));
 
         return Cache::remember($key, now()->addMinutes(10), function () use ($viewer, $filters) {
             $rows = $this->rows($viewer, $filters['school_year_id'], $filters['semester'], $filters['program']);

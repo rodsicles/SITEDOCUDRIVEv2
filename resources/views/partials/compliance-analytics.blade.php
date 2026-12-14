@@ -83,7 +83,7 @@
             <a href="{{ route($route) }}#compliance" class="btn btn-secondary btn-sm">Reset</a>
         </div>
     </form>
-    @if(!$isFaculty && $c['names'])
+    @if(!$isFaculty && !empty($c['names']))
     @php
         $names = $c['names'];
         $sections = \App\Services\ComplianceAnalyticsService::NAME_SECTIONS;

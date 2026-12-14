@@ -118,6 +118,19 @@ class ComplianceAnalyticsTest extends TestCase
         $this->assertStringNotContainsString('Outside Person', $html);
     }
 
+    public function test_section_renders_a_report_cached_before_the_names_panel_existed(): void
+    {
+        $dean = $this->user('dean');
+        $this->actingAs($dean);
+        $service = app(ComplianceAnalyticsService::class);
+        $report = $service->report($dean, $service->filters($dean, ['semester' => '1st']));
+        unset($report['names']);
+
+        $html = view('partials.compliance-analytics', ['compliance' => $report, 'analyticsRoute' => 'dean.analytics', 'schoolYearOptions' => SchoolYear::filterOptions()])->render();
+        $this->assertStringContainsString('Submission compliance', $html);
+        $this->assertStringNotContainsString('data-compliance-names', $html);
+    }
+
     public function test_dean_sees_term_status_counts_and_status_filtered_people_list(): void
     {
         $year = SchoolYear::active();

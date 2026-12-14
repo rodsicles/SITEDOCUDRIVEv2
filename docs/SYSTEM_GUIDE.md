@@ -304,6 +304,8 @@ Remaining archive (still in tree): old lime `AGENTDESIGN.md`; `MD FOLDERS/UI_COL
 
 ## Change history
 
+- **2026-12-14 | uncommitted:** Fixed HTTP 500 on Analytics right after `b2b7ca5` deployed: reports cached for 10 minutes by the previous version had no `names` entry and the view read it directly. The cache key now carries `ComplianceAnalyticsService::CACHE_VERSION` (bump it whenever the report shape changes) and the view skips the panel when the entry is missing. Cause inferred from code (Laravel Cloud logs not inspected). Checks: regression test plus full local suite (178 passed, 1 skipped).
+
 - **2026-12-14 | uncommitted:** Added the **Who submitted** names panel beside the Analytics compliance filters: both semesters, Prelims/Midterms/Finals and TG & LB, Submitted vs Not submitted names (A–Z, not ranked) with missing items and Late tags; faculty without a finalized load are listed by their uploads and tagged “no load on file”. No migration. Checks: `ComplianceAnalyticsTest` plus full local suite (177 passed, 1 skipped) and `npm run build`; not viewed in a browser or on Laravel Cloud.
 
 - **2026-12-14 | uncommitted:** Removed the **Academics** tab (hidden from tabs and upload picker; new uploads refused; existing records kept) and renamed **Event Letters** to **Communication Letter** on screen (tabs, breadcrumbs, upload picker, upload notifications, profile/archive category labels, user guide). Stored values and the `event-letters` URL are unchanged; no migration. Checks: `DocumentCategoryTabsTest` plus full local suite (176 passed, 1 skipped).

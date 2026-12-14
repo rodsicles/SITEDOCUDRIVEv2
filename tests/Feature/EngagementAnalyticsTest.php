@@ -83,6 +83,15 @@ class EngagementAnalyticsTest extends TestCase
         $this->assertSame($k['total'] - 1, $k['neverUploaded']['count']);
         $this->assertSame(2, $k['actions']['last7']);
 
+        // Uploaded tile per semester: the upload (today) counts only in the semester window that contains today.
+        $startYear = (int) $service->filters($dean, [])['school_year'];
+        foreach (['1st', '2nd'] as $term) {
+            [$from, $to] = \App\Support\SchoolTerm::window($startYear, $term);
+            $this->assertSame(now()->between($from, $to) ? 1 : 0, $k['uploadedBy'][$term]['count'], $term.' Sem uploads');
+            $this->assertSame(now()->gte($from), $k['uploadedBy'][$term]['started']);
+        }
+        $this->assertSame($k['uploaded'], $k['uploadedBy']['sy']);
+
         // Coordinator: handled programs only.
         $mine = collect($service->overview($coordinator, $service->filters($coordinator, []))['people'])->pluck('id');
         $this->assertTrue($mine->contains($faculty->id));
@@ -126,7 +135,7 @@ class EngagementAnalyticsTest extends TestCase
             'activityBreakdown' => $types,
             'engagementScopeLabel' => 'S.Y.',
         ])->render();
-        foreach (['Active users', 'Never uploaded', 'data-engage-chart="weekly"', 'data-engage-chart="donut"', '>Other<', 'View all 7 types', 'data-engage-people', 'data-engage-person="'.$faculty->id.'"', 'Export CSV', 'data-engage-dialog'] as $text) {
+        foreach (['data-chart-help', 'About this chart: Weekly activity', 'About this chart: Activity breakdown', 'Active users', 'Never uploaded', 'data-engage-pick="1st"', 'data-engage-pick="2nd"', 'data-engage-pick="sy"', 'data-engage-chart="weekly"', 'data-engage-chart="donut"', '>Other<', 'View all 7 types', 'data-engage-people', 'data-engage-person="'.$faculty->id.'"', 'Export CSV', 'data-engage-dialog'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
         $this->assertStringNotContainsString('Faculty activity', $html);
@@ -144,6 +153,25 @@ class EngagementAnalyticsTest extends TestCase
         $this->assertStringContainsString('Program avg', $mine);
         $this->assertStringNotContainsString('data-engage-people', $mine);
         $this->assertStringNotContainsString('Export CSV', $mine);
+    }
+
+    public function test_every_chart_help_entry_has_a_title_and_text(): void
+    {
+        foreach (\App\Support\ChartHelp::TEXTS as $key => [$title, $paragraphs]) {
+            $this->assertNotSame('', $title, $key);
+            $this->assertNotEmpty($paragraphs, $key);
+        }
+        $html = view('partials.ui.chart-help', ['key' => 'terms'])->render();
+        $this->assertStringContainsString('data-chart-help', $html);
+        $this->assertStringContainsString('TOS &amp; TOQ by term', $html);
+    }
+
+    public function test_semester_windows_follow_the_site_calendar(): void
+    {
+        [$from, $to] = \App\Support\SchoolTerm::window(2026, '1st');
+        $this->assertSame(['2026-08-01 00:00:00', '2027-01-14 23:59:59'], [$from->toDateTimeString(), $to->toDateTimeString()]);
+        [$from, $to] = \App\Support\SchoolTerm::window(2026, '2nd');
+        $this->assertSame(['2027-01-15 00:00:00', '2027-05-31 23:59:59'], [$from->toDateTimeString(), $to->toDateTimeString()]);
     }
 
     public function test_weekly_gaps_are_filled_with_zero_weeks(): void

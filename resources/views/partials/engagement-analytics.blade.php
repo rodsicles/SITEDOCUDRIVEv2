@@ -76,7 +76,7 @@
     <div class="engage-charts engage-charts--single">
         <figure class="engage-chart">
             <div class="engage-chart__head">
-                <figcaption>{{ $isFaculty ? 'Your weekly activity' : 'Weekly activity' }}<span class="compliance-chart__sub">Actions per week · dashed line = average</span></figcaption>
+                <figcaption>{{ $isFaculty ? 'Your weekly activity' : 'Weekly activity' }} @include('partials.ui.chart-help', ['key' => $isFaculty ? 'weeklyMine' : 'weekly'])<span class="compliance-chart__sub">Actions per week · dashed line = average</span></figcaption>
                 @if($weekly->count() > 4)
                 <div class="engage-seg" role="group" aria-label="Weeks shown">
                     <button type="button" data-engage-range="4" aria-pressed="false">4 wks</button>
@@ -106,11 +106,34 @@
             $tiles = [
                 ['label' => 'Active users', 'value' => $k['active']['rate'].'%', 'hint' => $k['active']['count'].' of '.$k['total'].' active in the last 7 days', 'change' => $fmtChange($k['active']['change'])],
                 ['label' => 'Actions', 'value' => number_format($k['actions']['count']), 'hint' => number_format($k['actions']['last7']).' in the last 7 days', 'change' => $fmtChange($k['actions']['change'], '%')],
-                ['label' => 'Uploaded this S.Y.', 'value' => $k['uploaded']['rate'].'%', 'hint' => $k['uploaded']['count'].' of '.$k['total'].' people', 'change' => $fmtChange($k['uploaded']['change'])],
+                ['label' => 'Uploaded', 'panes' => $k['uploadedBy'] ?? ['sy' => $k['uploaded'] + ['label' => 'S.Y.']]],
                 ['label' => 'Never uploaded', 'value' => $k['neverUploaded']['rate'].'%', 'hint' => $k['neverUploaded']['count'].' of '.$k['total'].' people', 'change' => null],
             ];
         @endphp
         @foreach($tiles as $tile)
+        @if(isset($tile['panes']))
+        @php
+            // Default to the running semester of this school year, else the whole S.Y.
+            $current = \App\Support\SchoolTerm::current();
+            $pick = isset($tile['panes'][$current]) && ($tile['panes'][$current]['started'] ?? false) && ($k['uploaded']['change'] !== null) ? $current : 'sy';
+        @endphp
+        <div class="engage-kpi" data-engage-switch>
+            <div class="engage-kpi__top">
+                <span class="engage-kpi__label">{{ $tile['label'] }}</span>
+                <div class="engage-seg engage-seg--mini" role="group" aria-label="Uploaded: period">
+                    @foreach($tile['panes'] as $key => $pane)<button type="button" data-engage-pick="{{ $key }}" aria-pressed="{{ $key === $pick ? 'true' : 'false' }}">{{ $key === 'sy' ? 'S.Y.' : $key }}</button>@endforeach
+                </div>
+            </div>
+            @foreach($tile['panes'] as $key => $pane)
+            @php $paneChange = $fmtChange($pane['change']); @endphp
+            <div data-engage-pane="{{ $key }}" @if($key !== $pick) hidden @endif>
+                <b class="engage-kpi__value">{{ $pane['rate'] }}%</b>
+                <span class="engage-kpi__hint">{{ $pane['count'] }} of {{ $k['total'] }} people · {{ $key === 'sy' ? 'this S.Y.' : $pane['label'].'ester' }}@if(($pane['started'] ?? true) === false) · not started @endif @if($paneChange) · <span class="compliance-delta {{ $paneChange['class'] }}">{{ $paneChange['text'] }}</span> vs prior week @endif</span>
+            </div>
+            @endforeach
+        </div>
+        @continue
+        @endif
         <div class="engage-kpi">
             <span class="engage-kpi__label">{{ $tile['label'] }}</span>
             <b class="engage-kpi__value">{{ $tile['value'] }}</b>
@@ -123,7 +146,7 @@
     <div class="engage-charts">
         <figure class="engage-chart">
             <div class="engage-chart__head">
-                <figcaption>{{ $isFaculty ? 'Your weekly activity' : 'Weekly activity' }}<span class="compliance-chart__sub">Actions per week · dashed line = average</span></figcaption>
+                <figcaption>{{ $isFaculty ? 'Your weekly activity' : 'Weekly activity' }} @include('partials.ui.chart-help', ['key' => $isFaculty ? 'weeklyMine' : 'weekly'])<span class="compliance-chart__sub">Actions per week · dashed line = average</span></figcaption>
                 @if($weekly->count() > 4)
                 <div class="engage-seg" role="group" aria-label="Weeks shown">
                     <button type="button" data-engage-range="4" aria-pressed="false">4 wks</button>
@@ -146,7 +169,7 @@
         </figure>
 
         <figure class="engage-chart">
-            <figcaption>Activity breakdown<span class="compliance-chart__sub">Share of all actions by type</span></figcaption>
+            <figcaption>Activity breakdown @include('partials.ui.chart-help', ['key' => 'breakdown'])<span class="compliance-chart__sub">Share of all actions by type</span></figcaption>
             @if($breakdown->isNotEmpty())
             <div class="engage-donut">
                 <div class="engage-donut__canvas"><canvas data-engage-chart="donut" data-chart="{{ json_encode($donutPayload) }}" role="img" aria-label="Share of actions by type"></canvas></div>

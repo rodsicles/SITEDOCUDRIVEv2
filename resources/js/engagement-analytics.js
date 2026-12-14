@@ -208,6 +208,17 @@ function personDialog(root) {
     });
 }
 
+// KPI tiles with a period switch (Uploaded: S.Y. / 1st / 2nd Sem).
+document.querySelectorAll('[data-engage-switch]').forEach((tile) => {
+    tile.querySelectorAll('[data-engage-pick]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const key = button.dataset.engagePick;
+            tile.querySelectorAll('[data-engage-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+            tile.querySelectorAll('[data-engage-pane]').forEach((pane) => { pane.hidden = pane.dataset.engagePane !== key; });
+        });
+    });
+});
+
 document.querySelectorAll('[data-engage-chart="weekly"]').forEach(weeklyChart);
 document.querySelectorAll('[data-engage-chart="donut"]').forEach(donutChart);
 document.querySelectorAll('[data-engage-people]').forEach((root) => {

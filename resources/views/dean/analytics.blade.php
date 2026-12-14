@@ -103,7 +103,7 @@
 
     <section class="analytics-section content-card mb-0" aria-labelledby="task-status-heading">
         <div class="card-header">
-            <h3 id="task-status-heading" class="card-title">Task status</h3>
+            <h3 id="task-status-heading" class="card-title">Task status @include('partials.ui.chart-help', ['key' => 'tasks'])</h3>
         </div>
         <div class="p-4">
             @forelse($taskStatusData as $status)

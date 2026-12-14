@@ -35,6 +35,19 @@ class SchoolTerm
     }
 
     /**
+     * Date window of a semester in the school year starting $startYear (same calendar as current()):
+     * 1st = Aug 1 – Jan 14, 2nd = Jan 15 – May 31.
+     *
+     * @return array{0: \Carbon\Carbon, 1: \Carbon\Carbon}
+     */
+    public static function window(int $startYear, string $term): array
+    {
+        return $term === self::SECOND
+            ? [\Carbon\Carbon::create($startYear + 1, 1, 15)->startOfDay(), \Carbon\Carbon::create($startYear + 1, 5, 31)->endOfDay()]
+            : [\Carbon\Carbon::create($startYear, 8, 1)->startOfDay(), \Carbon\Carbon::create($startYear + 1, 1, 14)->endOfDay()];
+    }
+
+    /**
      * Resolve the current default term from today's date.
      */
     public static function current(?\DateTimeInterface $now = null): string

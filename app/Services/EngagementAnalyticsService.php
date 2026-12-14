@@ -446,6 +446,23 @@ class EngagementAnalyticsService
 
         $change = fn (float $nowValue, float $before) => round($nowValue - $before, 1);
 
+        // Uploaded tile per semester (SITE calendar windows); change vs a week ago only while that window is running.
+        $uploadedBy = ['sy' => ['count' => $uploads->count(), 'rate' => $pct($uploads->count()), 'change' => $live ? $change($pct($uploads->count()), $pct($uploadedBefore->count())) : null, 'label' => 'S.Y.']];
+        foreach ([\App\Support\SchoolTerm::FIRST, \App\Support\SchoolTerm::SECOND] as $term) {
+            [$semFrom, $semTo] = \App\Support\SchoolTerm::window((int) $filters['school_year'], $term);
+            $semUploaders = Document::query()->whereIn('uploaded_by', $ids)->whereBetween('created_at', [$semFrom, $semTo])->distinct()->pluck('uploaded_by');
+            $semBefore = $now->between($semFrom, $semTo)
+                ? Document::query()->whereIn('uploaded_by', $ids)->whereBetween('created_at', [$semFrom, $weekAgo])->distinct()->count('uploaded_by')
+                : null;
+            $uploadedBy[$term] = [
+                'count' => $semUploaders->count(),
+                'rate' => $pct($semUploaders->count()),
+                'change' => $semBefore === null ? null : $change($pct($semUploaders->count()), $pct($semBefore)),
+                'label' => $term.' Sem',
+                'started' => $now->gte($semFrom),
+            ];
+        }
+
         return [
             'live' => $live,
             'weekLabels' => $weekLabels,
@@ -455,7 +472,8 @@ class EngagementAnalyticsService
                 'total' => $total,
                 'active' => ['count' => $activeNow->count(), 'rate' => $pct($activeNow->count()), 'change' => $live ? $change($pct($activeNow->count()), $pct($activePrev->count())) : null],
                 'actions' => ['count' => array_sum($actions->all()), 'last7' => $actionsNow, 'change' => $live && $actionsPrev > 0 ? round(($actionsNow - $actionsPrev) * 100 / $actionsPrev, 1) : null],
-                'uploaded' => ['count' => $uploads->count(), 'rate' => $pct($uploads->count()), 'change' => $live ? $change($pct($uploads->count()), $pct($uploadedBefore->count())) : null],
+                'uploaded' => $uploadedBy['sy'],
+                'uploadedBy' => $uploadedBy,
                 'neverUploaded' => ['count' => $total - $everUploaded->count(), 'rate' => $pct($total - $everUploaded->count())],
             ],
         ];

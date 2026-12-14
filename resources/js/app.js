@@ -143,6 +143,13 @@ if (document.querySelector('[data-compliance-chart]')) {
     });
 }
 
+// "?" chart descriptions (Analytics)
+if (document.querySelector('[data-chart-help]')) {
+    import('./chart-help.js').catch(err => {
+        console.error('Failed to load chart help:', err);
+    });
+}
+
 // Engagement and activity charts, people table and person dialog (Analytics)
 if (document.querySelector('[data-engage-chart], [data-engage-people]')) {
     import('./engagement-analytics.js').catch(err => {

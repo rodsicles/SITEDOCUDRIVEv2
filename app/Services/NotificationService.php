@@ -313,6 +313,7 @@ class NotificationService
         ?string $description = null,
         array $attachmentNames = [],
         ?User $assignee = null,
+        ?\DateTimeInterface $dueDate = null,
     ): Notification {
         $creator = $assignedBy?->employee?->full_name
             ?? $assignedBy?->name
@@ -346,7 +347,12 @@ class NotificationService
             implode("\n", $lines),
             Notification::TONE_SUCCESS,
             $tasksRoute,
-        ), 'New task assigned: '.$taskTitle);
+        ), 'New task assigned: '.$taskTitle, EmailNotificationService::lines(
+            EmailNotificationService::senderLabel($assignedBy).' assigned you the task "'.$taskTitle.'".',
+            $description !== '' ? 'Description: '.$description : null,
+            $attachmentNames !== [] ? 'Attached file(s): '.implode(', ', $attachmentNames) : null,
+            $dueDate ? 'Please complete it on or before '.\Illuminate\Support\Carbon::instance($dueDate)->format('F j, Y').'.' : 'Please review the task in My Tasks.',
+        ));
     }
 
     /**

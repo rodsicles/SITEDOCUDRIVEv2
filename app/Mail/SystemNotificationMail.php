@@ -30,6 +30,6 @@ class SystemNotificationMail extends Mailable implements ShouldQueue
 
     public function content(): Content
     {
-        return new Content(markdown: 'emails.notification');
+        return new Content(view: 'emails.notification', text: 'emails.text.notification');
     }
 }

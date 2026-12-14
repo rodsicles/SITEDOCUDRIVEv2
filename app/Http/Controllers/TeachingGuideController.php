@@ -190,7 +190,10 @@ class TeachingGuideController extends Controller
                 return route($prefix.'.teaching-guides.index');
             };
             $this->notificationService->notifyMany($recipientIds, "New teaching guide shared: {$label}.", null, null, $urlFor);
-            app(\App\Services\EmailNotificationService::class)->send($recipientIds, 'Teaching guide shared with you', "New teaching guide shared: {$label}.", null, $urlFor);
+            app(\App\Services\EmailNotificationService::class)->send($recipientIds, 'Teaching guide shared with you', \App\Services\EmailNotificationService::lines(
+                \App\Services\EmailNotificationService::senderLabel(auth()->user()).' shared '.($uploadedCount === 1 ? 'the teaching guide ' : '').$label.' with you.',
+                'You may view or download it from Teaching Guides in SITE DocuDrive.',
+            ), null, $urlFor);
         }
 
         $msg = $uploadedCount === 1

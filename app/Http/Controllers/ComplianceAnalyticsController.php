@@ -88,7 +88,12 @@ class ComplianceAnalyticsController extends Controller
             'message' => $sender.' reminded you to submit ('.$filters['semester'].' Sem): '.$list->take(15)->implode(', ').($list->count() > 15 ? ' and '.($list->count() - 15).' more' : '').'.',
             'tone' => Notification::TONE_DANGER,
             'action_url' => $url,
-        ]), 'Reminder: files to submit');
+        ]), 'Reminder: files to submit', EmailNotificationService::lines(...[
+            EmailNotificationService::senderLabel($viewer).' reminded you to submit the following files for the '.$filters['semester'].' Semester:',
+            ...$list->take(15)->map(fn ($file) => '• '.$file)->all(),
+            $list->count() > 15 ? 'and '.($list->count() - 15).' more.' : null,
+            'Please upload them through the Submission Board as soon as possible.',
+        ]));
 
         DashboardLog::create([
             'user_id' => $viewer->id,

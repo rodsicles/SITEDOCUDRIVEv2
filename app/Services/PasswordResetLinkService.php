@@ -104,7 +104,11 @@ class PasswordResetLinkService
                 'user_id' => $user->id,
                 'message' => 'Your password was changed using an email reset link. If this was not you, contact the Dean or Admin right away.',
                 'tone' => Notification::TONE_DANGER,
-            ]), 'Your password was changed');
+            ]), 'Your password was changed', EmailNotificationService::lines(
+                'The password of your SITE DocuDrive account was changed on '.EmailNotificationService::when(now()).' using an email reset link.',
+                'If you made this change, no further action is needed.',
+                'If you did not make this change, please contact the Dean or the Admin right away.',
+            ));
         });
     }
 }

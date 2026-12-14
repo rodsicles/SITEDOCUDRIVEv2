@@ -606,7 +606,11 @@ class DocumentService
                 $linkDocumentId,
             );
             $this->notificationService->notifyMany($recipientIds, $sharedMessage, null, null, $sharedUrl);
-            app(EmailNotificationService::class)->send($recipientIds, "Document shared with you: {$label}", $sharedMessage, null, $sharedUrl);
+            $sharer = User::with(['employee', 'role'])->find($userId);
+            app(EmailNotificationService::class)->send($recipientIds, "Document shared with you: {$label}", EmailNotificationService::lines(
+                EmailNotificationService::senderLabel($sharer).' shared '.($uploadedCount === 1 ? 'the document ' : '').$label.' with you in '.self::categoryLabel($categoryLabel).'.',
+                'You may view or download '.($uploadedCount === 1 ? 'it' : 'them').' in SITE DocuDrive.',
+            ), null, $sharedUrl);
         }
 
         $activity = $submittedForApproval

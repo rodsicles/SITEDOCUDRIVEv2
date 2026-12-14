@@ -78,7 +78,10 @@ class TaskAttachmentController extends Controller
             app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
                 'user_id' => $notifyUserId,
                 'message' => 'New attachment added to task: ' . $task->task_title,
-            ]), 'New task attachment: ' . $task->task_title);
+            ]), 'New task attachment: ' . $task->task_title, \App\Services\EmailNotificationService::lines(
+                \App\Services\EmailNotificationService::displayName($user).' added the file "'.$file->getClientOriginalName().'" to the task "'.$task->task_title.'".',
+                'You may view or download it from the task.',
+            ));
         }
 
         DashboardLog::create([

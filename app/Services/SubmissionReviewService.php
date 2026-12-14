@@ -122,7 +122,11 @@ class SubmissionReviewService
             $this->reviewerLabel($user).' left a revision note on "'.$submission->title.'"'.$where.': '.Str::limit($comment->body, 120),
             \App\Models\Notification::TONE_DANGER,
             $this->viewUrlFor($submission, User::find($this->ownerId($submission))),
-        ), 'Revision note: '.$submission->title);
+        ), 'Revision requested: '.$submission->title, EmailNotificationService::lines(
+            $this->reviewerLabel($user).' left a revision note on your submission "'.$submission->title.'"'.$where.'.',
+            'Note: '.$comment->body,
+            'Please upload a revised version and mark the note as addressed once done.',
+        ));
         $this->log($user, 'Left a revision note on '.$submission->title.$where, 'submission_comment_added', $this->ownerId($submission));
 
         return $comment;
@@ -137,6 +141,11 @@ class SubmissionReviewService
             app(EmailNotificationService::class)->mirror(
                 $this->notifications->notify($comment->user_id, ($user->employee->full_name ?? $user->username).' addressed your note on "'.$submission->title.'".', \App\Models\Notification::TONE_SUCCESS, $this->viewUrlFor($submission, User::find($comment->user_id))),
                 'Revision note addressed: '.$submission->title,
+                EmailNotificationService::lines(
+                    EmailNotificationService::displayName($user).' marked your revision note on "'.$submission->title.'" as addressed.',
+                    'Your note: '.Str::limit((string) $comment->body, 300),
+                    'Please open the submission to confirm the changes.',
+                ),
             );
             $this->log($user, 'Marked a revision note addressed on '.$submission->title, 'submission_comment_addressed');
         }
@@ -166,7 +175,11 @@ class SubmissionReviewService
         $message = '"'.$submission->title.'" was revised (v'.$version.') by '.($user->employee->full_name ?? $user->username).'.';
         $urlFor = fn (User $recipient) => $this->viewUrlFor($submission, $recipient);
         $this->notifications->notifyMany($reviewers, $message, null, null, $urlFor);
-        app(EmailNotificationService::class)->send($reviewers, 'Revised submission: '.$submission->title, $message, null, $urlFor);
+        app(EmailNotificationService::class)->send($reviewers, 'Revised submission: '.$submission->title, EmailNotificationService::lines(
+            EmailNotificationService::displayName($user).' uploaded a revised version (version '.$version.') of "'.$submission->title.'".',
+            $note ? 'Note from the submitter: '.$note : null,
+            'The previous file remains in the version history. Please review the revised file.',
+        ), null, $urlFor);
         $this->log($user, 'Uploaded revised version v'.$version.' of '.$submission->title, 'submission_revised');
     }
 
@@ -196,7 +209,10 @@ class SubmissionReviewService
             .$this->submissionContext($submission).'. Open it to review or leave a revision note.';
         $urlFor = fn (User $recipient) => $this->viewUrlFor($submission, $recipient);
         $this->notifications->notifyMany($reviewers, $message, null, null, $urlFor);
-        app(EmailNotificationService::class)->send($reviewers, 'New '.$kind.' submitted: '.$submission->title, $message, null, $urlFor);
+        app(EmailNotificationService::class)->send($reviewers, 'New '.$kind.' submitted: '.$submission->title, EmailNotificationService::lines(
+            EmailNotificationService::displayName($uploader).' submitted the '.$kind.' "'.$submission->title.'"'.$this->submissionContext($submission).'.',
+            'Please open the file to review it or leave a revision note.',
+        ), null, $urlFor);
     }
 
     /** " for IT101, Prelims TOS (1st Sem) — on time (due Dec 20, 5:00 PM)" — best effort, never throws. */

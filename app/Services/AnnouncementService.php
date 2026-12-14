@@ -100,8 +100,11 @@ class AnnouncementService
         app(EmailNotificationService::class)->send(
             $targetUsers->pluck('id'),
             'New announcement: '.$validated['title'],
-            'New announcement from '.$authorName.': "'.$validated['title'].'"'
-                .(filled($validated['body'] ?? null) ? "\n".\Illuminate\Support\Str::limit(strip_tags((string) $validated['body']), 600) : ''),
+            EmailNotificationService::lines(
+                EmailNotificationService::senderLabel($author).' posted a new announcement: "'.$validated['title'].'".',
+                filled($validated['body'] ?? null) ? \Illuminate\Support\Str::limit(strip_tags((string) $validated['body']), 600) : null,
+                'Please open SITE DocuDrive to read the full announcement.',
+            ),
             route('announcements.index'),
         );
     }

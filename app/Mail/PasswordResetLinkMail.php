@@ -18,6 +18,6 @@ class PasswordResetLinkMail extends Mailable
 
     public function content(): Content
     {
-        return new Content(markdown: 'emails.password-reset');
+        return new Content(view: 'emails.password-reset', text: 'emails.text.password-reset');
     }
 }

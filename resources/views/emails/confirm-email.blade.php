@@ -1,13 +1,14 @@
-<x-mail::message>
-Hello {{ $recipientName }},
+@extends('emails.layouts.site')
 
-Please confirm this email address for your SITE DocuDrive account. Once confirmed, you will receive document requests, due-date reminders, submission updates, and announcements here, and you can reset your own password.
+@section('title', 'Confirm Your Email Address')
 
-<x-mail::button :url="$confirmUrl" color="success">
-Confirm email address
-</x-mail::button>
+@section('content')
+<p style="margin:0 0 14px;">Good day, {{ $recipientName }},</p>
+<p style="margin:0 0 14px;">Please confirm this email address for your SITE DocuDrive account. Once confirmed, you will receive document requests, due-date reminders, submission updates, and announcements at this address, and you will be able to reset your own password.</p>
+@include('emails.layouts.button', ['url' => $confirmUrl, 'label' => 'Confirm Email Address'])
+<p style="margin:0 0 14px; font-size:13px; color:#68766f;">This link expires in 24 hours. If you did not add this email address to SITE DocuDrive, you may safely ignore this message.</p>
+@endsection
 
-This link expires in 24 hours. If you did not add this email to SITE DocuDrive, you can ignore this message.
-
-{{ config('app.name') }}
-</x-mail::message>
+@section('footer_note')
+You are receiving this because this address was added to a SITE DocuDrive account.
+@endsection

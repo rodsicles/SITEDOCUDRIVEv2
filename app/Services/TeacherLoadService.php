@@ -297,6 +297,26 @@ class TeacherLoadService
         $load->revisions()->firstOrCreate(['revision_number' => $load->revision_number], ['snapshot' => $load->toArray(), 'changed_by' => $actor->id, 'reason' => $reason]);
     }
 
+    /** Formal email wording for a finalized, revised or voided load. */
+    private function emailBody(TeacherLoad $load, User $actor, string $action, ?string $reason): string
+    {
+        $year = $load->schoolYear;
+        $term = trim(($load->semester ? ($load->semester === 'Summer' ? 'Summer term' : $load->semester.' Semester') : '').($year ? ', S.Y. '.$year->start_year.'–'.$year->end_year : ''), ', ');
+        $what = "your Teacher's Load".($term !== '' ? ' for the '.$term : '');
+
+        return EmailNotificationService::lines(
+            match ($action) {
+                'finalized' => EmailNotificationService::senderLabel($actor).' finalized '.$what.'.',
+                'revision_published' => EmailNotificationService::senderLabel($actor).' published a revision (revision '.$load->revision_number.') of '.$what.'.',
+                default => EmailNotificationService::senderLabel($actor).' voided '.$what.'.',
+            },
+            $reason ? 'Reason: '.$reason : null,
+            $action === 'void'
+                ? 'This load is no longer in effect. Earlier versions remain in its history.'
+                : 'Please review your subjects, sections and schedule, and report any discrepancy to the Dean\'s Office.',
+        );
+    }
+
     private function record(TeacherLoad $load, User $actor, string $action, ?string $reason = null): void
     {
         \App\Models\DashboardLog::create(['user_id' => $actor->id, 'target_user_id' => $load->employee->user_id,
@@ -305,7 +325,11 @@ class TeacherLoadService
         if (in_array($action, ['finalized', 'revision_published', 'void'], true)) {
             app(EmailNotificationService::class)->mirror(\App\Models\Notification::create(['user_id' => $load->employee->user_id,
                 'message' => "Your Teacher's Load was ".str_replace('_', ' ', $action).'.', 'action_url' => route('teacher-loads.index')]),
-                "Teacher's Load ".str_replace('_', ' ', $action));
+                match ($action) {
+                    'finalized' => "Teacher's Load finalized",
+                    'revision_published' => "Teacher's Load revised",
+                    default => "Teacher's Load voided",
+                }, $this->emailBody($load, $actor, $action, $reason));
         }
     }
 }

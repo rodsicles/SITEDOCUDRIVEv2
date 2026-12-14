@@ -64,10 +64,14 @@ class EmailNotificationService
         return $queued;
     }
 
-    /** Email the same text and link as an in-app notification that was just created. */
-    public function mirror(Notification $notification, string $subject): Notification
+    /**
+     * Email a copy of an in-app notification that was just created, with the same link.
+     * Pass $emailBody for fuller, formal email wording (one paragraph per line);
+     * without it the email repeats the short in-app text.
+     */
+    public function mirror(Notification $notification, string $subject, ?string $emailBody = null): Notification
     {
-        $this->send((int) $notification->user_id, $subject, (string) $notification->message, $notification->action_url);
+        $this->send((int) $notification->user_id, $subject, $emailBody ?? (string) $notification->message, $notification->action_url);
 
         return $notification;
     }
@@ -75,6 +79,31 @@ class EmailNotificationService
     public static function displayName(User $user): string
     {
         return $user->employee?->full_name ?: ($user->name ?: $user->username);
+    }
+
+    /** Who an email says the action came from: "The Dean's Office", "Program Coordinator Ana Cruz" or the person's name. */
+    public static function senderLabel(?User $user): string
+    {
+        if (!$user) {
+            return 'SITE DocuDrive';
+        }
+        if ($user->hasOversightAccess()) {
+            return "The Dean's Office";
+        }
+
+        return ($user->isProgramCoordinator() ? 'Program Coordinator ' : '').self::displayName($user);
+    }
+
+    /** Date and time as written in emails, e.g. "December 18, 2026, 5:00 PM". */
+    public static function when(?\DateTimeInterface $at): string
+    {
+        return $at ? \Illuminate\Support\Carbon::instance($at)->format('F j, Y, g:i A') : '';
+    }
+
+    /** One email paragraph per non-empty line. */
+    public static function lines(?string ...$lines): string
+    {
+        return implode("\n", array_filter(array_map(fn ($line) => trim((string) $line), $lines), fn ($line) => $line !== ''));
     }
 
     private function absoluteUrl(?string $url): ?string

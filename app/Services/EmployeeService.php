@@ -228,7 +228,11 @@ class EmployeeService
         app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
             'user_id' => $employee->user_id,
             'message' => 'Your password has been reset by ' . $resetter->employee->full_name . ' (Program Coordinator). Please use your new password to login.',
-        ]), 'Your password was reset');
+        ]), 'Your password was reset', \App\Services\EmailNotificationService::lines(
+            \App\Services\EmailNotificationService::senderLabel($resetter).' reset the password of your SITE DocuDrive account.',
+            'Please get your new temporary password from them in person. You will be asked to set your own password the next time you sign in.',
+            'If you did not expect this change, please contact the SITE Dean\'s Office right away.',
+        ));
 
         DashboardLog::create([
             'user_id' => $resetter->id,
@@ -333,13 +337,20 @@ class EmployeeService
                 'tone' => \App\Models\Notification::TONE_DANGER,
             ]);
             // Inactive accounts are otherwise skipped by the mailer; they cannot read in-app notices.
-            app(\App\Services\EmailNotificationService::class)->send($user->id, 'Your account was deactivated', $note->message, null, null, true);
+            app(\App\Services\EmailNotificationService::class)->send($user->id, 'Your account was deactivated', \App\Services\EmailNotificationService::lines(
+                \App\Services\EmailNotificationService::senderLabel($actor).' deactivated your SITE DocuDrive account. You can no longer sign in.',
+                'Documents you uploaded remain on record for the department.',
+                'If you believe this was a mistake, please contact the SITE Dean\'s Office.',
+            ), null, null, true);
         } else {
             app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
                 'user_id' => $user->id,
                 'message' => 'Your SITE Employee Dashboard account has been reactivated. You may sign in again with your username and password.',
                 'tone' => \App\Models\Notification::TONE_SUCCESS,
-            ]), 'Your account was reactivated');
+            ]), 'Your account was reactivated', \App\Services\EmailNotificationService::lines(
+                \App\Services\EmailNotificationService::senderLabel($actor).' reactivated your SITE DocuDrive account.',
+                'You may sign in again with your username and password.',
+            ));
         }
 
         return $employee->fresh(['user.role']);
@@ -360,7 +371,11 @@ class EmployeeService
         app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
             'user_id' => $employee->user_id,
             'message' => 'Your password has been reset by ' . ($resetter->employee->full_name ?? ($resetter->isAdmin() ? 'Admin' : 'Dean')) . '. Please use your new password to login.',
-        ]), 'Your password was reset');
+        ]), 'Your password was reset', \App\Services\EmailNotificationService::lines(
+            \App\Services\EmailNotificationService::senderLabel($resetter).' reset the password of your SITE DocuDrive account.',
+            'Please get your new temporary password from the Dean\'s Office in person. You will be asked to set your own password the next time you sign in.',
+            'If you did not expect this change, please contact the SITE Dean\'s Office right away.',
+        ));
 
         DashboardLog::create([
             'user_id' => $resetter->id,

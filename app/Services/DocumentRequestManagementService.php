@@ -123,11 +123,63 @@ class DocumentRequestManagementService
             $item->changes()->create(['actor_id' => $actor->id, 'action' => $action, 'reason' => trim($data['reason']), 'before' => $before, 'after' => $this->snapshot($item)]);
             foreach ($affected->unique() as $userId) {
                 app(EmailNotificationService::class)->mirror(Notification::create(['user_id' => $userId, 'message' => Str::limit('Document request "'.$item->title.'": '.$action.'. '.$data['reason'].($item->due_at ? ' Deadline: '.$item->due_at->format('M d, Y g:i A').'.' : ' No deadline.'), 450),
-                    'action_url' => route('document-requests.index', ['tab' => 'received'])]), 'Document request updated: '.$item->title);
+                    'action_url' => route('document-requests.index', ['tab' => 'received'])]), $this->emailSubject($action, $item), $this->emailBody($action, $item, $actor, $data['reason']));
             }
             DashboardLog::create(['user_id' => $actor->id, 'activity' => Str::limit('Document request #'.$item->id.' '.$action.': '.$data['reason'], 250), 'activity_type' => 'document_request_'.$action, 'visibility' => 'own']);
             return $item;
         });
+    }
+
+    private function emailSubject(string $action, DocumentRequest $item): string
+    {
+        return match ($action) {
+            'recipients' => 'New document request: ',
+            'exempt' => 'Excused from document request: ',
+            'cancel' => 'Document request cancelled: ',
+            'reopen' => 'Document request reopened: ',
+            default => 'Document request updated: ',
+        }.$item->title;
+    }
+
+    /** Formal email wording for a request change (one paragraph per line). */
+    private function emailBody(string $action, DocumentRequest $item, User $actor, string $reason): string
+    {
+        $from = EmailNotificationService::senderLabel($actor);
+        $course = $item->course;
+        $courseName = $course ? implode(' – ', array_filter([trim((string) $course->code), trim((string) $course->title)])) : '';
+        $what = '"'.$item->title.'"'.($courseName !== '' ? ' for '.$courseName : '');
+        $deadline = $item->due_at
+            ? 'Please submit the file on or before '.EmailNotificationService::when($item->due_at).'.'
+            : 'This request has no deadline.';
+
+        return match ($action) {
+            'recipients' => EmailNotificationService::lines(
+                $from.' requested '.$what.'.',
+                filled($item->instructions) ? 'Instructions: '.trim($item->instructions) : null,
+                $deadline,
+            ),
+            'exempt' => EmailNotificationService::lines(
+                $from.' excused you from the request '.$what.'.',
+                'Reason: '.trim($reason),
+                'You do not need to submit this file.',
+            ),
+            'cancel' => EmailNotificationService::lines(
+                $from.' cancelled the request '.$what.'.',
+                'Reason: '.trim($reason),
+                'You no longer need to submit this file.',
+            ),
+            'reopen' => EmailNotificationService::lines(
+                $from.' reopened the request '.$what.'.',
+                'Reason: '.trim($reason),
+                $deadline,
+            ),
+            default => EmailNotificationService::lines(
+                $from.' updated the request '.$what.'.',
+                'Reason for the change: '.trim($reason),
+                filled($item->instructions) ? 'Instructions: '.trim($item->instructions) : null,
+                $deadline,
+            ),
+        };
     }
 
     private function snapshot(DocumentRequest $item): array

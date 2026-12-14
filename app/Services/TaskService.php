@@ -70,6 +70,7 @@ class TaskService
                 $validated['task_description'] ?? null,
                 $attachmentNames,
                 $assignee,
+                $task->due_date,
             );
 
             DashboardLog::create([
@@ -148,7 +149,10 @@ class TaskService
         app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
             'user_id' => $task->assigned_by,
             'message' => 'Task "' . $task->task_title . '" status updated to: ' . $status,
-        ]), 'Task status: ' . $task->task_title);
+        ]), 'Task status updated: ' . $task->task_title, \App\Services\EmailNotificationService::lines(
+            \App\Services\EmailNotificationService::displayName(User::with('employee')->findOrFail($userId)).' updated the status of the task "'.$task->task_title.'" to '.$status.'.',
+            $status === 'Completed' ? 'Please review the completed work and any attached files.' : null,
+        ));
 
         DashboardLog::create([
             'user_id' => $userId,

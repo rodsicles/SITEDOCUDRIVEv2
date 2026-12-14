@@ -57,7 +57,11 @@ class DueReminderService
                     $url = $assignee->isProgramCoordinator() ? route('coordinator.tasks') : route('faculty.tasks');
                     $count += (int) $this->remind('task', $task->task_id, $assignee, $days,
                         'Reminder: task "'.$task->task_title.'" is due '.$this->when($days).' ('.$task->due_date->format('M d, Y').').',
-                        'Task due '.$this->when($days).': '.$task->task_title, $url);
+                        'Task due '.$this->when($days).': '.$task->task_title, $url, EmailNotificationService::lines(
+                            'This is a reminder that your task "'.$task->task_title.'" is due '.$this->when($days).', '.$task->due_date->format('F j, Y').'.',
+                            'Current status: '.$task->status.'.',
+                            'Please complete it and upload any required files before the due date.',
+                        ));
                 }
             }, 'task_id');
 
@@ -79,7 +83,12 @@ class DueReminderService
                         'Reminder: document request "'.$item->title.'" is due '.$this->when($days).' ('.$item->due_at->format('M d, Y g:i A').').'
                             .($row->status === 'changes_requested' ? ' A correction was requested.' : ''),
                         'Document due '.$this->when($days).': '.$item->title,
-                        route('document-requests.index', ['tab' => 'received']));
+                        route('document-requests.index', ['tab' => 'received']),
+                        EmailNotificationService::lines(
+                            'This is a reminder that the requested document "'.$item->title.'" is due '.$this->when($days).', '.EmailNotificationService::when($item->due_at).'.',
+                            $row->status === 'changes_requested' ? 'A correction was requested on your earlier submission. Please upload the corrected file.' : 'You have not submitted this file yet.',
+                            'Please submit the file on or before the deadline.',
+                        ));
                 }
             });
 
@@ -100,7 +109,12 @@ class DueReminderService
                 $count += (int) $this->remind(SubmissionDeadlineService::REMINDER_TYPE, $deadline->id, $entry['user'], $days,
                     'Reminder: '.$label.' ('.$service->termLabel($deadline).') is due '.$this->when($days).' ('.$deadline->due_at->format('M d, Y g:i A').'). Still missing: '.implode(', ', $entry['missing']).'.',
                     $label.' due '.$this->when($days),
-                    $service->boardUrl($entry['user'], $deadline));
+                    $service->boardUrl($entry['user'], $deadline),
+                    EmailNotificationService::lines(
+                        'This is a reminder that '.$label.' ('.$service->termLabel($deadline).') is due '.$this->when($days).', '.EmailNotificationService::when($deadline->due_at).'.',
+                        'Files still missing: '.implode(', ', $entry['missing']).'.',
+                        'Please upload them through the Submission Board on or before the deadline.',
+                    ));
             }
         }
 
@@ -133,7 +147,12 @@ class DueReminderService
                 $count += (int) $this->remind(SubmissionDeadlineService::REMINDER_TYPE, $deadline->id, $entry['user'], 0,
                     'Overdue: '.$label.' ('.$term.') was due '.$due.'. Please submit: '.implode(', ', $entry['missing']).'.',
                     'Overdue: '.$label,
-                    $service->boardUrl($entry['user'], $deadline));
+                    $service->boardUrl($entry['user'], $deadline),
+                    EmailNotificationService::lines(
+                        'The deadline for '.$label.' ('.$term.') passed on '.EmailNotificationService::when($deadline->due_at).'.',
+                        'Files still missing: '.implode(', ', $entry['missing']).'.',
+                        'Please upload them through the Submission Board as soon as possible.',
+                    ));
             }
             $lines = collect($missing)
                 ->map(fn ($e) => EmailNotificationService::displayName($e['user']).' — '.implode(', ', $e['missing']))
@@ -141,7 +160,12 @@ class DueReminderService
             $summary = $label.' ('.$term.') deadline passed on '.$due.'. '.$lines->count().' faculty have not submitted:'."\n".$lines->implode("\n");
             foreach (User::with('role')->whereIn('id', $notifications->deanAndSecretaryIds())->get() as $dean) {
                 $count += (int) $this->remind(SubmissionDeadlineService::OVERDUE_TYPE, $deadline->id, $dean, 0,
-                    $summary, 'Missing submissions: '.$label, $service->boardUrl($dean, $deadline));
+                    $summary, 'Missing submissions: '.$label, $service->boardUrl($dean, $deadline),
+                    EmailNotificationService::lines(
+                        'The deadline for '.$label.' ('.$term.') passed on '.EmailNotificationService::when($deadline->due_at).'.',
+                        $lines->count().' faculty member(s) have not submitted all files:',
+                        ...$lines->all(),
+                    ));
             }
         }
 
@@ -164,7 +188,10 @@ class DueReminderService
                 $count += (int) $this->remind('calendar_event', (int) $event->event_id, $user, $days,
                     'Reminder: deadline "'.$event->title.'" is '.$this->when($days).' ('.$event->start_datetime->format('M d, Y g:i A').').',
                     'Deadline '.$this->when($days).': '.$event->title,
-                    \Illuminate\Support\Facades\Route::has('calendar.index') ? route('calendar.index') : url('/'));
+                    \Illuminate\Support\Facades\Route::has('calendar.index') ? route('calendar.index') : url('/'),
+                    EmailNotificationService::lines(
+                        'This is a reminder that the deadline "'.$event->title.'" is '.$this->when($days).', '.EmailNotificationService::when($event->start_datetime).'.',
+                    ));
             }
         }
 
@@ -172,7 +199,7 @@ class DueReminderService
     }
 
     /** Records the reminder once, then notifies in-app and by email. */
-    private function remind(string $type, int $id, User $user, int $days, string $message, string $subject, string $url): bool
+    private function remind(string $type, int $id, User $user, int $days, string $message, string $subject, string $url, ?string $emailBody = null): bool
     {
         $inserted = DB::table('due_reminders')->insertOrIgnore([
             'remindable_type' => $type,
@@ -190,7 +217,7 @@ class DueReminderService
             'message' => $message,
             'tone' => Notification::TONE_DANGER,
             'action_url' => $url,
-        ]), $subject);
+        ]), $subject, $emailBody);
 
         return true;
     }

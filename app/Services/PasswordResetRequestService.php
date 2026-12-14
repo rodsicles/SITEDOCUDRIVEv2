@@ -169,7 +169,10 @@ class PasswordResetRequestService
                 'updated_at' => $now,
             ], $handlerIds));
             app(EmailNotificationService::class)->send($handlerIds, 'Password reset request: '.$userName,
-                "{$userName} ({$roleLabel}) requested a password reset. Review it under Password Reset Requests.",
+                EmailNotificationService::lines(
+                    "{$userName} ({$roleLabel}) requested a password reset through Forgot Password.",
+                    'Please review the request under Password Reset Requests and approve or deny it after confirming the person\'s identity.',
+                ),
                 route('password-reset-requests.index'));
 
             DashboardLog::create([
@@ -231,7 +234,11 @@ class PasswordResetRequestService
                 'user_id' => $user->id,
                 'message' => "Your password was reset by the {$handlerRole} ({$handlerName}). Please contact them to receive your temporary password. You will be required to set a new password on first login.",
                 'tone'    => Notification::TONE_SUCCESS,
-            ]), 'Your password reset was approved');
+            ]), 'Your password reset was approved', EmailNotificationService::lines(
+                "The {$handlerRole} ({$handlerName}) approved your password reset request.",
+                'Please contact them to receive your temporary password. You will be asked to set your own password the next time you sign in.',
+                'If you did not request this reset, please contact the SITE Dean\'s Office right away.',
+            ));
 
             DashboardLog::create([
                 'user_id'        => $handler->id,
@@ -272,7 +279,11 @@ class PasswordResetRequestService
                 'user_id' => $user->id,
                 'message' => $message,
                 'tone'    => Notification::TONE_DANGER,
-            ]), 'Your password reset request was denied');
+            ]), 'Your password reset request was denied', EmailNotificationService::lines(
+                'Your request to reset the password of your SITE DocuDrive account was denied.',
+                $reason ? 'Reason: '.$reason : null,
+                'If you still need help signing in, please contact the Dean or the Admin directly.',
+            ));
 
             DashboardLog::create([
                 'user_id'        => $handler->id,

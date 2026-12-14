@@ -218,15 +218,18 @@ class DocumentRequestController extends Controller
                 'requested_by' => $request->user()->id,
                 'allow_late_submission' => $request->boolean('allow_late_submission', true),
             ]);
+            $emailBody = $this->newRequestEmailBody($item, $request->user());
             foreach ($recipientIds as $userId) {
                 $item->recipients()->create(['user_id' => $userId]);
-                app(EmailNotificationService::class)->mirror(Notification::create([
+                $notification = Notification::create([
                     'user_id' => $userId,
                     'message' => 'Document requested: "'.$item->title.'"'.($item->due_at ? ' — due '.$item->due_at->format('M d, Y g:i A') : ''),
                     'tone' => Notification::TONE_SUCCESS,
                     'action_url' => route('document-requests.index', ['tab' => 'received']),
                     'is_read' => false,
-                ]), 'Document requested: '.$item->title);
+                ]);
+                // The email uses fuller, formal wording; the in-app notification keeps its short text.
+                app(EmailNotificationService::class)->send($userId, 'New document request: '.$item->title, $emailBody, $notification->action_url);
             }
             DashboardLog::create([
                 'user_id' => $request->user()->id,
@@ -316,7 +319,10 @@ class DocumentRequestController extends Controller
                     'tone' => Notification::TONE_SUCCESS,
                     'action_url' => route('document-requests.index', ['tab' => 'sent']),
                     'is_read' => false,
-                ]), 'Document resubmitted: '.$recipient->request->title);
+                ]), 'Corrected document submitted: '.$recipient->request->title, EmailNotificationService::lines(
+                    EmailNotificationService::displayName($request->user()).' submitted a corrected file for your request '.$this->requestPhrase($recipient->request).'.',
+                    'Please review the corrected file and approve it or request further changes.',
+                ));
             });
 
             return redirect()->route('document-requests.index', ['tab' => 'received'])->with('success', 'Corrected document submitted successfully.');
@@ -367,7 +373,11 @@ class DocumentRequestController extends Controller
                     'tone' => Notification::TONE_SUCCESS,
                     'action_url' => route('document-requests.index', ['tab' => 'sent']),
                     'is_read' => false,
-                ]), 'Document submitted: '.$recipient->request->title);
+                ]), 'Document submitted: '.$recipient->request->title, EmailNotificationService::lines(
+                    EmailNotificationService::displayName($request->user()).' submitted a file for your request '.$this->requestPhrase($recipient->request).'.',
+                    $recipient->request->due_at && $recipient->request->due_at->isPast() ? 'This submission was received after the deadline of '.EmailNotificationService::when($recipient->request->due_at).'.' : null,
+                    'Please review the file and approve it or request changes.',
+                ));
                 return $document;
             });
         } catch (\Throwable $e) {
@@ -428,7 +438,18 @@ class DocumentRequestController extends Controller
                 'tone' => $validated['decision'] === 'approved' ? Notification::TONE_SUCCESS : Notification::TONE_DANGER,
                 'action_url' => route('document-requests.index'),
                 'is_read' => false,
-            ]), 'Submission '.str_replace('_', ' ', $validated['decision']).': '.$recipient->request->title);
+            ]), ($validated['decision'] === 'approved' ? 'Submission approved: ' : 'Changes requested: ').$recipient->request->title,
+                $validated['decision'] === 'approved'
+                    ? EmailNotificationService::lines(
+                        EmailNotificationService::senderLabel($request->user()).' approved your submission for '.$this->requestPhrase($recipient->request).'.',
+                        !empty($validated['review_note']) ? 'Reviewer note: '.$validated['review_note'] : null,
+                        'No further action is needed for this request.',
+                    )
+                    : EmailNotificationService::lines(
+                        EmailNotificationService::senderLabel($request->user()).' reviewed your submission for '.$this->requestPhrase($recipient->request).' and requested changes.',
+                        'Reviewer note: '.$validated['review_note'],
+                        'Please upload a corrected file'.($recipient->request->due_at ? ' on or before '.EmailNotificationService::when($recipient->request->due_at) : '').'.',
+                    ));
         });
         return back()->with('success', $validated['decision'] === 'approved' ? 'Submission approved.' : 'Correction request sent.');
     }
@@ -479,4 +500,24 @@ class DocumentRequestController extends Controller
         }
     }
 
+    /** Formal email wording for a new request (one paragraph per line). */
+    private function newRequestEmailBody(DocumentRequest $item, User $requester): string
+    {
+        return EmailNotificationService::lines(
+            EmailNotificationService::senderLabel($requester).' requested '.$this->requestPhrase($item).'.',
+            filled($item->instructions) ? 'Instructions: '.trim($item->instructions) : null,
+            $item->due_at
+                ? 'Please submit the file on or before '.EmailNotificationService::when($item->due_at).'.'
+                : 'Please submit the file at your earliest convenience.',
+        );
+    }
+
+    /** '"Midterm Examination Questionnaire" for IT 301 – Systems Integration' */
+    private function requestPhrase(DocumentRequest $item): string
+    {
+        $course = $item->course_id ? ($item->relationLoaded('course') ? $item->course : $item->course()->first()) : null;
+        $courseName = $course ? implode(' – ', array_filter([trim((string) $course->code), trim((string) $course->title)])) : '';
+
+        return '"'.$item->title.'"'.($courseName !== '' ? ' for '.$courseName : '');
+    }
 }

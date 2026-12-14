@@ -18,6 +18,6 @@ class EmailConfirmationMail extends Mailable
 
     public function content(): Content
     {
-        return new Content(markdown: 'emails.confirm-email');
+        return new Content(view: 'emails.confirm-email', text: 'emails.text.confirm-email');
     }
 }

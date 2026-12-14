@@ -14467,3 +14467,22 @@ td > .email-status { margin-left: 0; }
 .email-status-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0 1rem 0.75rem; font-size: 0.8rem; color: var(--site-muted); }
 .email-status-summary a { color: var(--site-primary); font-weight: 600; text-decoration: none; }
 .email-status-summary a.is-active { text-decoration: underline; }
+
+/* Submission Board deadlines (SubmissionDeadlineService) */
+.sboard-deadlines { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.6rem; padding: 0.6rem 0 0.75rem; font-size: 0.8rem; color: var(--site-text); }
+.sboard-deadlines__label { font-weight: 700; color: var(--site-heading); }
+.sboard-deadlines__label i { color: var(--site-primary); margin-right: 0.2rem; }
+.sboard-deadline { display: inline-flex; gap: 0.3rem; align-items: baseline; padding: 0.15rem 0.55rem; border: 1px solid var(--site-border); border-radius: 0; background: var(--site-surface); }
+.sboard-deadline b { color: var(--site-heading); }
+.sboard-deadline.is-unset { color: var(--site-muted); border-style: dashed; }
+.sboard-deadline.is-past { border-color: var(--site-danger); background: var(--site-danger-soft); color: var(--site-danger); }
+.sboard-deadlines__edit { flex-basis: 100%; }
+.sboard-deadlines__edit > summary { list-style: none; display: inline-flex; gap: 0.35rem; align-items: center; cursor: pointer; }
+.sboard-deadlines__edit > summary::-webkit-details-marker { display: none; }
+.sboard-deadlines__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 0.9rem; margin-top: 0.6rem; padding: 0.75rem; border: 1px solid var(--site-border); border-radius: 0; background: var(--site-surface-subtle); }
+.sboard-deadlines__field { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 600; color: var(--site-heading); }
+.sboard-deadlines__field input { min-width: 13rem; }
+.sboard-deadlines__hint { flex-basis: 100%; margin: 0; font-size: 0.75rem; color: var(--site-muted); }
+.sboard-slot__late, .sboard-slot__missing { display: inline-block; margin-top: 0.2rem; padding: 0 0.4rem; border-radius: 0; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
+.sboard-slot__late { background: var(--site-warning-soft); color: var(--site-warning); }
+.sboard-slot__missing { background: var(--site-danger-soft); color: var(--site-danger); }

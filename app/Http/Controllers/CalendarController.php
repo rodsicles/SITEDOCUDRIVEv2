@@ -107,10 +107,11 @@ class CalendarController extends Controller
                 ]);
 
                 // Notify attendee
-                Notification::create([
+                app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
                     'user_id' => $userId,
                     'message' => 'You have been invited to: ' . $event->title . ' on ' . $event->start_datetime->format('M j, Y g:i A'),
-                ]);
+                    'action_url' => route('calendar.index'),
+                ]), 'Invitation: ' . $event->title);
             }
         }
 
@@ -186,10 +187,10 @@ class CalendarController extends Controller
 
         // Notify attendees
         foreach ($event->attendees as $attendee) {
-            Notification::create([
+            app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
                 'user_id' => $attendee->user_id,
                 'message' => 'Event cancelled: ' . $event->title . ' (scheduled for ' . $event->start_datetime->format('M j, Y') . ')',
-            ]);
+            ]), 'Event cancelled: ' . $event->title);
         }
 
         $event->delete();

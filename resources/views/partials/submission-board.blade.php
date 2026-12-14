@@ -15,6 +15,11 @@
     $boardUrl = route($docsRoute, array_filter(['tab' => $tab, 'sem' => $semester?->folder_id]));
     $cellData = collect($board['rows'])->flatMap(fn ($row) => collect($row['cells'])->mapWithKeys(fn ($cell) => [$cell['id'] => $cell]))->filter(fn ($cell) => $cell['count'] > 0);
     $banner = $board['banner'];
+    $deadlines = $board['deadlines'] ?? collect();
+    $deadlineItems = \App\Services\SubmissionDeadlineService::TAB_ITEMS[$board['tab']] ?? [];
+    $deadlineShort = ['tg' => 'TG', 'lb' => 'LB', 'prelims' => 'Prelims', 'midterms' => 'Midterms', 'finals' => 'Finals'];
+    $canSetDeadlines = $semester && !empty($board['schoolYear']) && !empty($board['termCode'])
+        && \App\Services\SubmissionDeadlineService::canManage(auth()->user()) && \App\Services\SubmissionDeadlineService::available();
 @endphp
 
 <section class="sboard" aria-label="{{ $isEq ? 'Exam Questionnaires' : 'Teaching Guides' }} submission board"
@@ -62,6 +67,37 @@
     <script type="application/json" id="submissionBoardBanner">@json($banner)</script>
     @endif
 
+    @if($semester && ($deadlines->isNotEmpty() || $canSetDeadlines))
+    <div class="sboard-deadlines" aria-label="Submission deadlines">
+        <span class="sboard-deadlines__label"><i class="fas fa-calendar-check" aria-hidden="true"></i> Deadlines</span>
+        @foreach($deadlineItems as $item)
+            @php($due = $deadlines->get($item)?->due_at)
+            <span class="sboard-deadline {{ $due && $due->isPast() ? "is-past" : "" }} {{ $due ? "" : "is-unset" }}">
+                <b>{{ $deadlineShort[$item] }}</b> {{ $due ? $due->format("M j, g:i A") : "Not set" }}
+            </span>
+        @endforeach
+        @if($canSetDeadlines)
+        <details class="sboard-deadlines__edit">
+            <summary class="btn btn-secondary btn-sm"><i class="fas fa-pen" aria-hidden="true"></i> Set deadlines</summary>
+            <form method="POST" action="{{ route("submission-deadlines.update") }}" class="sboard-deadlines__form">
+                @csrf
+                <input type="hidden" name="school_year_id" value="{{ $board["schoolYear"]->id }}">
+                <input type="hidden" name="semester" value="{{ $board["termCode"] }}">
+                <input type="hidden" name="tab" value="{{ $board["tab"] }}">
+                @foreach($deadlineItems as $item)
+                <label class="sboard-deadlines__field">
+                    <span>{{ \App\Services\SubmissionDeadlineService::ITEMS[$item] }}</span>
+                    <input type="datetime-local" name="due[{{ $item }}]" class="form-control" value="{{ $deadlines->get($item)?->due_at?->format("Y-m-d\TH:i") }}">
+                </label>
+                @endforeach
+                <p class="sboard-deadlines__hint">Leave a date blank to remove it. Faculty with a finalized teaching load for {{ $boardService->semesterLabel($semester) }} who have not submitted get an in-app and email reminder 3 days and 1 day before; the Dean office gets a summary after the deadline.</p>
+                <button type="submit" class="btn btn-primary btn-sm">Save deadlines</button>
+            </form>
+        </details>
+        @endif
+    </div>
+    @endif
+
     @if($isEq)
     <nav class="sboard-terms" role="tablist" aria-label="Exam term">
         @foreach($terms as $slug => $label)
@@ -95,6 +131,9 @@
                     @foreach($row['cells'] as $cell)
                     @php
                         $where = collect([$cell['term'] ? $terms[$cell['term']] : null, strtoupper($cell['kind'])])->filter()->implode(' ');
+                        $cellDue = $deadlines->get($cell['term'] ?: $cell['kind'])?->due_at;
+                        $isLate = $cellDue && $cell['firstAt'] && $cell['firstAt']->gt($cellDue);
+                        $isMissing = $cellDue && $cell['count'] === 0 && $cellDue->isPast();
                     @endphp
                     <td class="sboard__slot" data-term="{{ $cell['term'] }}" data-slot-filled="{{ $cell['count'] > 0 ? '1' : '0' }}">
                         @if($cell['count'] > 0)
@@ -103,6 +142,7 @@
                                 <span class="sboard-pill sboard-pill--{{ $cell['state'] }}">{{ $stateLabels[$cell['state']] ?? '' }}@if($cell['open']) · {{ $cell['open'] }}@endif</span>
                                 <span class="sboard-slot__meta">{{ $cell['latest'] }}</span>
                                 @if($cell['count'] > 1)<span class="sboard-slot__more">+{{ $cell['count'] - 1 }} more</span>@endif
+                                @if($isLate)<span class="sboard-slot__late" title="First file uploaded after the {{ $cellDue->format('M j, g:i A') }} deadline">Late</span>@endif
                             </button>
                         @elseif($canUpload)
                             <button type="button" class="sboard-slot sboard-slot--empty" data-board-upload
@@ -110,9 +150,10 @@
                                     data-term="{{ $cell['term'] }}" data-kind="{{ $cell['kind'] }}"
                                     aria-label="Add {{ $where }} file for {{ $row['code'] }}">
                                 <span class="sboard-slot__add"><i class="fas fa-plus" aria-hidden="true"></i> Add file</span>
+                                @if($isMissing)<span class="sboard-slot__missing">Missing</span>@endif
                             </button>
                         @else
-                            <span class="sboard-slot sboard-slot--empty sboard-slot--static">No file yet</span>
+                            <span class="sboard-slot sboard-slot--empty sboard-slot--static">@if($isMissing)<span class="sboard-slot__missing">Missing</span>@else No file yet @endif</span>
                         @endif
                     </td>
                     @endforeach

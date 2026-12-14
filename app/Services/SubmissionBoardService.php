@@ -135,6 +135,7 @@ class SubmissionBoardService
                         'open' => $files->sum(fn (Document $d) => $d->getAttribute('board_open') ?? 0),
                         'maxVersion' => (int) $files->max('version'),
                         'latest' => $latest ? 'v'.max(1, (int) $latest->version).' · '.$latest->created_at?->format('M j') : null,
+                        'firstAt' => $files->min('created_at'),
                         'path' => collect([$this->semesterLabel($semester), $row['code'], $group['label']])->filter()->implode(' › '),
                         'title' => self::KIND_TITLES[$kind],
                         'files' => $entries,
@@ -146,7 +147,12 @@ class SubmissionBoardService
 
         usort($built, fn ($a, $b) => strnatcasecmp($a['code'], $b['code']));
 
+        [$schoolYear, $termCode] = app(SubmissionDeadlineService::class)->termFromSemesterFolder($semester);
+
         return array_merge($base, [
+            'schoolYear' => $schoolYear,
+            'termCode' => $termCode,
+            'deadlines' => app(SubmissionDeadlineService::class)->forTerm($schoolYear?->id, $termCode),
             'rows' => $built,
             'filled' => $filled,
             'slots' => count($built) * collect($columns)->sum(fn ($g) => count($g['kinds'])),

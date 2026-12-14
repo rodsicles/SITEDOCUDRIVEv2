@@ -26,7 +26,7 @@ class EmailNotificationService
      * @param  (callable(User): (?string))|null  $actionUrlResolver  per-recipient link
      * @return int number of emails queued
      */
-    public function send(int|iterable $userIds, string $subject, string $message, ?string $actionUrl = null, ?callable $actionUrlResolver = null): int
+    public function send(int|iterable $userIds, string $subject, string $message, ?string $actionUrl = null, ?callable $actionUrlResolver = null, bool $includeInactive = false): int
     {
         if (!$this->enabled()) {
             return 0;
@@ -40,7 +40,7 @@ class EmailNotificationService
 
         $recipients = User::with('role', 'employee')
             ->whereIn('id', $ids)
-            ->where('status', 'Active')
+            ->when(!$includeInactive, fn ($q) => $q->where('status', 'Active'))
             ->whereNotNull('email')
             ->whereNotNull('email_verified_at')
             ->get();

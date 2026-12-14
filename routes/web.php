@@ -85,6 +85,7 @@ Route::middleware(['auth', 'no.back'])->group(function () {
     Route::get('/upload-destinations', [\App\Http\Controllers\UploadDestinationController::class, 'index'])->name('upload-destinations.index');
     Route::post('/upload-destinations/subject', [\App\Http\Controllers\UploadDestinationController::class, 'subject'])->middleware('throttle:30,1')->name('upload-destinations.subject');
     Route::post('/upload-destinations/slot', [\App\Http\Controllers\UploadDestinationController::class, 'slot'])->middleware('throttle:30,1')->name('upload-destinations.slot');
+    Route::post('/submission-deadlines', [\App\Http\Controllers\SubmissionDeadlineController::class, 'update'])->middleware('throttle:20,1')->name('submission-deadlines.update');
     Route::get('/document-requests', [DocumentRequestController::class, 'index'])->name('document-requests.index');
     Route::get('/document-requests/recipients', [DocumentRequestController::class, 'recipients'])->name('document-requests.recipients');
     Route::post('/document-requests', [DocumentRequestController::class, 'store'])->middleware('throttle:30,60')->name('document-requests.store');

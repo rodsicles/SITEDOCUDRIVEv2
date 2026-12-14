@@ -575,6 +575,7 @@
         <li>Subjects assigned before a timetable was prepared still appear by name. Sections, days, times, and rooms appear after the Dean or Program Coordinator finalizes your <strong>Teacher's Load</strong>.</li>
         <li>Use the <strong>Teacher's Load</strong> link to view your assignments and download finalized loads. Ask the Dean or Program Coordinator to update subjects or prepare upcoming schedules.</li>
         <li>Add your email under <strong>Personal details</strong> and open the confirmation link we send. Once confirmed, document requests, due-date reminders (3 days and 1 day before), submission updates, and announcements also arrive by email, and you can reset your own password from the login page.</li>
+        <li>On the Teaching Guides and Exam Questionnaires boards, the <strong>Deadlines</strong> row shows when TG, LB and each term's TOS/TOQ are due. If your finalized teaching load includes a course you have not submitted yet, you are reminded 3 days and 1 day before, and again once after the deadline. The Dean office sets these dates with <strong>Set deadlines</strong>.</li>
         <li>Use <strong>Change photo</strong> to upload a profile picture.</li>
         <li>To change your <strong>password</strong>, open the Password tab, enter your current and new passwords, confirm the new password, and save.</li>
     </ol>

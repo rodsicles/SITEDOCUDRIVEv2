@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\CalendarEvent;
 use App\Models\DocumentRequestRecipient;
 use App\Models\Notification;
+use App\Models\SubmissionDeadline;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -19,10 +21,10 @@ class DueReminderService
 {
     public function __construct(private readonly EmailNotificationService $mail) {}
 
-    /** @return array{tasks: int, requests: int} reminders sent */
+    /** @return array{tasks: int, requests: int, deadlines: int, events: int, overdue: int} reminders sent */
     public function sendDue(?Carbon $today = null): array
     {
-        $sent = ['tasks' => 0, 'requests' => 0];
+        $sent = ['tasks' => 0, 'requests' => 0, 'deadlines' => 0, 'events' => 0, 'overdue' => 0];
         if (!Schema::hasTable('due_reminders')) {
             return $sent;
         }
@@ -33,7 +35,10 @@ class DueReminderService
             $date = $today->copy()->addDays($days)->toDateString();
             $sent['tasks'] += $this->taskReminders($date, $days);
             $sent['requests'] += $this->requestReminders($date, $days);
+            $sent['deadlines'] += $this->deadlineReminders($date, $days);
+            $sent['events'] += $this->calendarDeadlineReminders($date, $days);
         }
+        $sent['overdue'] = $this->overdueDeadlines();
 
         return $sent;
     }
@@ -77,6 +82,91 @@ class DueReminderService
                         route('document-requests.index', ['tab' => 'received']));
                 }
             });
+
+        return $count;
+    }
+
+    /** Dean-set TG/LB/TOS/TOQ deadlines: remind each faculty member who is still missing files. */
+    private function deadlineReminders(string $date, int $days): int
+    {
+        if (!SubmissionDeadlineService::available()) {
+            return 0;
+        }
+        $service = app(SubmissionDeadlineService::class);
+        $count = 0;
+        foreach (SubmissionDeadline::with('schoolYear')->whereDate('due_at', $date)->get() as $deadline) {
+            $label = $service->label($deadline);
+            foreach ($service->missingFor($deadline) as $entry) {
+                $count += (int) $this->remind(SubmissionDeadlineService::REMINDER_TYPE, $deadline->id, $entry['user'], $days,
+                    'Reminder: '.$label.' ('.$service->termLabel($deadline).') is due '.$this->when($days).' ('.$deadline->due_at->format('M d, Y g:i A').'). Still missing: '.implode(', ', $entry['missing']).'.',
+                    $label.' due '.$this->when($days),
+                    $service->boardUrl($entry['user'], $deadline));
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * After a deadline passes (checked for 14 days): one overdue notice per faculty member still missing files
+     * and one summary to the Dean office. Recorded with days_before = 0, so each is sent once.
+     */
+    private function overdueDeadlines(): int
+    {
+        if (!SubmissionDeadlineService::available()) {
+            return 0;
+        }
+        $service = app(SubmissionDeadlineService::class);
+        $notifications = app(NotificationService::class);
+        $count = 0;
+        $deadlines = SubmissionDeadline::with('schoolYear')
+            ->where('due_at', '<', now())->where('due_at', '>=', now()->subDays(14))->get();
+        foreach ($deadlines as $deadline) {
+            $missing = $service->missingFor($deadline);
+            if ($missing === []) {
+                continue;
+            }
+            $label = $service->label($deadline);
+            $term = $service->termLabel($deadline);
+            $due = $deadline->due_at->format('M d, Y g:i A');
+            foreach ($missing as $entry) {
+                $count += (int) $this->remind(SubmissionDeadlineService::REMINDER_TYPE, $deadline->id, $entry['user'], 0,
+                    'Overdue: '.$label.' ('.$term.') was due '.$due.'. Please submit: '.implode(', ', $entry['missing']).'.',
+                    'Overdue: '.$label,
+                    $service->boardUrl($entry['user'], $deadline));
+            }
+            $lines = collect($missing)
+                ->map(fn ($e) => EmailNotificationService::displayName($e['user']).' — '.implode(', ', $e['missing']))
+                ->sort()->values();
+            $summary = $label.' ('.$term.') deadline passed on '.$due.'. '.$lines->count().' faculty have not submitted:'."\n".$lines->implode("\n");
+            foreach (User::with('role')->whereIn('id', $notifications->deanAndSecretaryIds())->get() as $dean) {
+                $count += (int) $this->remind(SubmissionDeadlineService::OVERDUE_TYPE, $deadline->id, $dean, 0,
+                    $summary, 'Missing submissions: '.$label, $service->boardUrl($dean, $deadline));
+            }
+        }
+
+        return $count;
+    }
+
+    /** Calendar events of type "Deadline": remind the creator and invited attendees. */
+    private function calendarDeadlineReminders(string $date, int $days): int
+    {
+        $count = 0;
+        $events = CalendarEvent::query()
+            ->where('event_type', 'Deadline')
+            ->where(fn ($q) => $q->where('send_reminder', true)->orWhereNull('send_reminder'))
+            ->whereDate('start_datetime', $date)
+            ->with('attendees')
+            ->get();
+        foreach ($events as $event) {
+            $ids = $event->attendees->pluck('user_id')->push($event->created_by)->filter()->unique();
+            foreach (User::with('role')->whereIn('id', $ids)->where('status', 'Active')->get() as $user) {
+                $count += (int) $this->remind('calendar_event', (int) $event->event_id, $user, $days,
+                    'Reminder: deadline "'.$event->title.'" is '.$this->when($days).' ('.$event->start_datetime->format('M d, Y g:i A').').',
+                    'Deadline '.$this->when($days).': '.$event->title,
+                    route('calendar.index'));
+            }
+        }
 
         return $count;
     }

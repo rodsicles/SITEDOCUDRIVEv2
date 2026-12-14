@@ -145,10 +145,10 @@ class TaskService
 
         $task->update(['status' => $status]);
 
-        Notification::create([
+        app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
             'user_id' => $task->assigned_by,
             'message' => 'Task "' . $task->task_title . '" status updated to: ' . $status,
-        ]);
+        ]), 'Task status: ' . $task->task_title);
 
         DashboardLog::create([
             'user_id' => $userId,

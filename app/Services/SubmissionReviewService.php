@@ -134,7 +134,10 @@ class SubmissionReviewService
         abort_unless($submission && $this->isOwner($submission, $user), 403, 'Only the submitter can mark notes as addressed.');
         if ($comment->isOpen()) {
             $comment->update(['addressed_at' => now(), 'addressed_by' => $user->id]);
-            $this->notifications->notify($comment->user_id, ($user->employee->full_name ?? $user->username).' addressed your note on "'.$submission->title.'".', \App\Models\Notification::TONE_SUCCESS, $this->viewUrlFor($submission, User::find($comment->user_id)));
+            app(EmailNotificationService::class)->mirror(
+                $this->notifications->notify($comment->user_id, ($user->employee->full_name ?? $user->username).' addressed your note on "'.$submission->title.'".', \App\Models\Notification::TONE_SUCCESS, $this->viewUrlFor($submission, User::find($comment->user_id))),
+                'Revision note addressed: '.$submission->title,
+            );
             $this->log($user, 'Marked a revision note addressed on '.$submission->title, 'submission_comment_addressed');
         }
     }
@@ -189,10 +192,40 @@ class SubmissionReviewService
     {
         $kind = $submission instanceof TeachingGuide ? 'teaching guide' : 'exam questionnaire';
         $reviewers = $this->reviewerIds($submission);
-        $message = 'New '.$kind.' submitted by '.($uploader->employee->full_name ?? $uploader->username).': "'.$submission->title.'". Open it to review or leave a revision note.';
+        $message = 'New '.$kind.' submitted by '.($uploader->employee->full_name ?? $uploader->username).': "'.$submission->title.'"'
+            .$this->submissionContext($submission).'. Open it to review or leave a revision note.';
         $urlFor = fn (User $recipient) => $this->viewUrlFor($submission, $recipient);
         $this->notifications->notifyMany($reviewers, $message, null, null, $urlFor);
         app(EmailNotificationService::class)->send($reviewers, 'New '.$kind.' submitted: '.$submission->title, $message, null, $urlFor);
+    }
+
+    /** " for IT101, Prelims TOS (1st Sem) — on time (due Dec 20, 5:00 PM)" — best effort, never throws. */
+    private function submissionContext($submission): string
+    {
+        try {
+            $parts = [];
+            if ($submission->subject) {
+                $parts[] = \App\Support\IteSubjects::codeFromLabel((string) $submission->subject) ?? $submission->subject;
+            }
+            if ($submission instanceof ExamQuestionnaire) {
+                $term = AcademicHierarchyService::EQ_ASSESSMENT_FOLDERS[app(AcademicHierarchyService::class)->examTypeToAssessmentSlug((string) $submission->exam_type)] ?? null;
+                $parts[] = trim($term.' '.strtoupper((string) $submission->submission_type));
+            } else {
+                $folder = strtoupper((string) \App\Models\Folder::whereKey($submission->folder_id)->value('folder_name'));
+                $parts[] = $folder === 'LB' ? 'LB' : 'TG';
+            }
+            $text = ' for '.implode(', ', array_filter($parts)).($submission->semester ? ' ('.$submission->semester.' Sem)' : '');
+
+            $deadline = app(SubmissionDeadlineService::class)->deadlineForSubmission($submission);
+            if ($deadline) {
+                $due = $deadline->due_at->format('M j, g:i A');
+                $text .= now()->gt($deadline->due_at) ? ' — submitted LATE (was due '.$due.')' : ' — on time (due '.$due.')';
+            }
+
+            return $text;
+        } catch (\Throwable) {
+            return '';
+        }
     }
 
     public function viewUrlFor($submission, ?User $user): ?string

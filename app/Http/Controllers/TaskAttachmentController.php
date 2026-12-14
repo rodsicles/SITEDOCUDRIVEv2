@@ -75,10 +75,10 @@ class TaskAttachmentController extends Controller
 
         $notifyUserId = $user->id === $task->assigned_by ? $task->assigned_to : $task->assigned_by;
         if ($notifyUserId && $notifyUserId !== $user->id) {
-            Notification::create([
+            app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
                 'user_id' => $notifyUserId,
                 'message' => 'New attachment added to task: ' . $task->task_title,
-            ]);
+            ]), 'New task attachment: ' . $task->task_title);
         }
 
         DashboardLog::create([

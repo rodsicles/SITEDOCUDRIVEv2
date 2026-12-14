@@ -225,10 +225,10 @@ class EmployeeService
             'password_changed_at'  => null,
         ]);
 
-        Notification::create([
+        app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
             'user_id' => $employee->user_id,
             'message' => 'Your password has been reset by ' . $resetter->employee->full_name . ' (Program Coordinator). Please use your new password to login.',
-        ]);
+        ]), 'Your password was reset');
 
         DashboardLog::create([
             'user_id' => $resetter->id,
@@ -327,17 +327,19 @@ class EmployeeService
         ]);
 
         if ($status === 'Inactive') {
-            Notification::create([
+            $note = Notification::create([
                 'user_id' => $user->id,
                 'message' => 'Your SITE Employee Dashboard account has been deactivated by the Dean. You can no longer sign in. Uploaded documents remain on record for the department.',
                 'tone' => \App\Models\Notification::TONE_DANGER,
             ]);
+            // Inactive accounts are otherwise skipped by the mailer; they cannot read in-app notices.
+            app(\App\Services\EmailNotificationService::class)->send($user->id, 'Your account was deactivated', $note->message, null, null, true);
         } else {
-            Notification::create([
+            app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
                 'user_id' => $user->id,
                 'message' => 'Your SITE Employee Dashboard account has been reactivated. You may sign in again with your username and password.',
                 'tone' => \App\Models\Notification::TONE_SUCCESS,
-            ]);
+            ]), 'Your account was reactivated');
         }
 
         return $employee->fresh(['user.role']);
@@ -355,10 +357,10 @@ class EmployeeService
             'password_changed_at'  => null,
         ]);
 
-        Notification::create([
+        app(\App\Services\EmailNotificationService::class)->mirror(Notification::create([
             'user_id' => $employee->user_id,
             'message' => 'Your password has been reset by ' . ($resetter->employee->full_name ?? ($resetter->isAdmin() ? 'Admin' : 'Dean')) . '. Please use your new password to login.',
-        ]);
+        ]), 'Your password was reset');
 
         DashboardLog::create([
             'user_id' => $resetter->id,

@@ -118,7 +118,7 @@
                 <div class="compliance-names__cols">
                     @foreach(['submitted' => 'Submitted', 'missing' => 'Not submitted'] as $col => $heading)
                     <div class="compliance-names__col compliance-names__col--{{ $col }}">
-                        <h5>{{ $heading }} ({{ count($cols[$col]) }})</h5>
+                        <h5 data-col-heading="{{ $heading }}" data-col-count="{{ count($cols[$col]) }}">{{ $heading }} ({{ count($cols[$col]) }})</h5>
                         <ul>
                             @forelse($cols[$col] as $p)
                             <li>
@@ -183,6 +183,10 @@
             </div>
             <button type="button" class="ui-dialog__close" data-dialog-close aria-label="Close">&times;</button>
         </header>
+        <div class="compliance-full__search">
+            <label class="sr-only" for="compliance-full-search">Search names or subjects</label>
+            <input id="compliance-full-search" type="search" class="form-control" placeholder="Search name, program or subject code (e.g. ITE115)" autocomplete="off" data-full-search>
+        </div>
         <div class="ui-dialog__body" data-full-body></div>
     </dialog>
     @endif

@@ -14579,6 +14579,8 @@ dialog.ui-dialog.compliance-person-dialog { width: min(520px, calc(100vw - 32px)
 dialog.ui-dialog.compliance-full-dialog { width: min(860px, calc(100vw - 32px)); max-height: min(85dvh, 860px); }
 .compliance-full-dialog .ui-dialog__body > * + * { margin-top: 0; }
 .compliance-full-dialog .compliance-names__col ul { max-height: none; overflow: visible; }
+.compliance-full__search { padding: 12px 20px 0; }
+.compliance-full__search .form-control { width: 100%; }
 .compliance-full-dialog .compliance-names__cols { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
 .compliance-person__hint { margin: 0; font-size: 0.8rem; color: var(--site-muted); }
 .compliance-person-dialog .ui-dialog__subtitle, .compliance-full-dialog .ui-dialog__subtitle { color: var(--site-text); }

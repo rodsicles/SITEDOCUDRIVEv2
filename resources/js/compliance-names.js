@@ -124,6 +124,33 @@ document.querySelectorAll('[data-compliance-names]').forEach((panel) => {
         if (button) openPerson(button.dataset.namesPerson);
     }));
 
+    // Full-list search: hide names whose name, program or subject tags do not contain the query (all panes).
+    const fullSearch = fullDialog?.querySelector('[data-full-search]');
+    const applySearch = () => {
+        const body = fullDialog.querySelector('[data-full-body]');
+        const query = (fullSearch?.value || '').trim().toLowerCase();
+        body.querySelectorAll('.compliance-names__col').forEach((col) => {
+            const items = [...col.querySelectorAll('li')].filter((li) => li.querySelector('[data-names-person]'));
+            let shown = 0;
+            items.forEach((li) => {
+                const match = !query || li.textContent.replace(/\s+/g, ' ').toLowerCase().includes(query);
+                li.hidden = !match;
+                if (match) shown += 1;
+            });
+            const heading = col.querySelector('[data-col-heading]');
+            if (heading) {
+                const total = heading.dataset.colCount;
+                heading.textContent = `${heading.dataset.colHeading} (${query ? `${shown} of ${total}` : total})`;
+            }
+            col.querySelector('.compliance-names__nomatch')?.remove();
+            if (query && items.length && !shown) {
+                const ul = col.querySelector('ul');
+                ul?.append(el('li', 'compliance-names__none compliance-names__nomatch', 'No matches'));
+            }
+        });
+    };
+    fullSearch?.addEventListener('input', applySearch);
+
     // Full list: copy the current tabs and panes into the modal, without the panel's short scroll limit.
     let fullBound = false;
     panel.querySelector('[data-names-full]')?.addEventListener('click', (event) => {
@@ -136,6 +163,9 @@ document.querySelectorAll('[data-compliance-names]').forEach((panel) => {
             bindSwitches(body);
             fullBound = true;
         }
+        if (fullSearch) fullSearch.value = '';
+        applySearch();
         fullDialog.showModal();
+        fullSearch?.focus();
     });
 });

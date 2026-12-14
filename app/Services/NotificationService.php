@@ -133,7 +133,7 @@ class NotificationService
         $name = $uploader->employee?->full_name ?? $uploader->username ?? 'A user';
         $countLabel = $fileCount === 1 ? '1 file' : "{$fileCount} files";
         $titleLabel = trim($title) !== '' ? "\"{$title}\"" : 'a file';
-        $categoryLabel = trim($category) !== '' ? " ({$category})" : '';
+        $categoryLabel = trim($category) !== '' ? " (".DocumentService::categoryLabel($category).")" : '';
 
         if ($pendingApproval) {
             $message = "{$name} submitted {$countLabel} for your approval: {$titleLabel}{$categoryLabel}. Click to review.";
@@ -403,7 +403,7 @@ class NotificationService
         $tab = match ($category) {
             'Academics' => 'academics',
             'Accreditation and Certifications' => 'accreditation-and-certifications',
-            'Event Letters' => 'event-letters',
+            'Event Letters', 'Communication Letter' => 'event-letters',
             'Teaching Guides' => 'teaching-guides',
             'Exam Questionnaires' => 'exam-questionnaires',
             'Custom Folders' => 'custom-folders',
@@ -527,7 +527,7 @@ class NotificationService
         }
 
         if (str_contains($lower, 'check documents') || str_contains($lower, 'uploaded')) {
-            if (preg_match('/\((Academics|Accreditation and Certifications|Event Letters|Teaching Guides|Exam Questionnaires|Custom Folders|Other)\)/i', $message, $m)) {
+            if (preg_match('/\((Academics|Accreditation and Certifications|Event Letters|Communication Letter|Teaching Guides|Exam Questionnaires|Custom Folders|Other)\)/i', $message, $m)) {
                 return $this->documentsUrlFor($user, $m[1]);
             }
 

@@ -124,7 +124,7 @@
                     @foreach($documents as $doc)
                     <tr>
                         <td><strong>{{ $doc->document_title }}</strong> @if($doc->created_at->gt($schoolYear->archived_at))<span class="badge badge-info">Added later</span>@endif</td>
-                        <td>{{ $doc->category ?? '-' }}</td>
+                        <td>{{ $doc->category ? \App\Services\DocumentService::categoryLabel($doc->category) : '-' }}</td>
                         <td>{{ $doc->uploader->employee->full_name ?? $doc->uploader->username ?? '-' }}</td>
                         <td>{{ $doc->created_at->format('M d, Y') }}</td>
                         <td>

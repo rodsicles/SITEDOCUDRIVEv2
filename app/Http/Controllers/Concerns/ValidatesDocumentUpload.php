@@ -45,6 +45,10 @@ trait ValidatesDocumentUpload
             abort(404);
         }
 
+        if (in_array($category, DocumentService::RETIRED_CATEGORIES, true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['folder_id' => 'This category is no longer used. Choose another category.']);
+        }
+
         if ($folder?->schoolYear?->isArchived() && ! $request->routeIs('archive-contents.*')) {
             throw \Illuminate\Validation\ValidationException::withMessages(['folder_id' => 'Add files to an archived year from its Archive page.']);
         }

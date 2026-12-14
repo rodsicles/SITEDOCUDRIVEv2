@@ -79,7 +79,7 @@ Teacher's Load section inputs are dropdowns populated from active sections for t
 
 Daily flow: select category → browse folder hierarchy → select destination → upload → review where required → access the resulting document/preview. Current Folder, Recent, and Favorites provide alternate entry points. Actions include authorized viewing/downloading, favorites, renaming, versions, copying/moving, and recycle-bin operations.
 
-Built-in categories include Accreditation and Certifications, Event Letters, Academics, Teaching Guides, and Exam Questionnaires. Managed categories also use stable `category_id` associations while legacy category values remain supported.
+Built-in category tabs are Accreditation and Certifications, **Communication Letter** (stored as `Event Letters`; `Folder::DISPLAY_NAMES` / `DocumentService::categoryLabel` change only the on-screen name, so the `event-letters` tab key, `documents.category` enum and old notification links keep working), Teaching Guides, and Exam Questionnaires. **Academics** is retired (2026-12-14): `FolderService::getSystemFolderTree` hides it (tab and guided-upload picker) and uploads into it are refused; its folders and any existing files are kept and still reachable through search, Recent and Favorites. Managed categories also use stable `category_id` associations while legacy category values remain supported.
 
 The shared Documents scope bar provides a **Favorite documents (count)** link with a star icon. It opens the existing `browse=favorites` list across folders and categories, not just the current folder. Favorites are personal to the signed-in user and `DocumentService::getFavoriteDocuments()` filters each document through `canView()`; a favorite never grants extra access. Star/unstar actions remain in the file rows. No separate favorites sidebar/page or migration is needed.
 
@@ -303,6 +303,8 @@ Pulled from archived guides so those files are no longer required reading. Re-ve
 Remaining archive (still in tree): old lime `AGENTDESIGN.md`; `MD FOLDERS/UI_COLOR_LATEST_UPDATE.md`, `DOCUMENT_REQUEST_SEARCH.md`, `FEATURES_IMPLEMENTATION_GUIDE.md`, `PERFORMANCE_OPTIMIZATION.md`; `EMP-Dashboard-KnowledgeBase/KNOWLEDGE_BASE.md`. Git history remains the recovery path. Do not copy credentials from old guides.
 
 ## Change history
+
+- **2026-12-14 | uncommitted:** Removed the **Academics** tab (hidden from tabs and upload picker; new uploads refused; existing records kept) and renamed **Event Letters** to **Communication Letter** on screen (tabs, breadcrumbs, upload picker, upload notifications, profile/archive category labels, user guide). Stored values and the `event-letters` URL are unchanged; no migration. Checks: `DocumentCategoryTabsTest` plus full local suite (176 passed, 1 skipped).
 
 - **2026-12-14 | uncommitted:** Added **Submission compliance analytics** to the Dean, Coordinator and Faculty Analytics pages: who submitted TOS/TOQ (Prelims, Midterms, Finals), TG and LB per finalized Teacher's Load, stacked status charts with table fallbacks, an alphabetical (non-ranking) people list with Submitted / Not submitted / Late filters, CSV export, once-a-day Remind, document-request flow by category, review speed and completion vs last semester. No migration. Checks: `ComplianceAnalyticsTest` plus full local suite (174 passed, 1 skipped) and `npm run build`. The full Analytics page was not rendered in tests (sqlite lacks `DATE_FORMAT` used by existing monthly trends); not yet checked on Laravel Cloud.
 

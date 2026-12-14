@@ -273,7 +273,7 @@
         @if(isset($reports) && $reports->count() > 0)
             <div class="employee-record__courses mb-3">
                 @foreach($reportStats['byCategory'] as $category => $count)
-                    <span class="employee-record__course">{{ $category ?? 'Other' }}: {{ $count }}</span>
+                    <span class="employee-record__course">{{ \App\Services\DocumentService::categoryLabel($category) }}: {{ $count }}</span>
                 @endforeach
             </div>
             <table class="data-table">

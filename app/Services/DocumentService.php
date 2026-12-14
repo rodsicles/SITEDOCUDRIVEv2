@@ -699,9 +699,21 @@ class DocumentService
      */
     public function getCategories(): array
     {
-        return self::CATEGORIES;
+        return array_values(array_diff(self::CATEGORIES, self::RETIRED_CATEGORIES));
     }
 
+    /** Categories kept for existing records but no longer offered for new uploads. */
+    public const RETIRED_CATEGORIES = ['Academics'];
+
+    /** On-screen label for a stored documents.category value (see Folder::DISPLAY_NAMES). */
+    public static function categoryLabel(?string $category): string
+    {
+        return match ($category) {
+            'Event Letters' => Folder::DISPLAY_NAMES['event-letters'],
+            null, '' => 'Other',
+            default => $category,
+        };
+    }
     /**
      * Move a document to the Recycle Bin (soft delete).
      */

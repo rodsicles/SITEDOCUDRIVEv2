@@ -49,7 +49,7 @@
                class="category-tab {{ $activeTab === $tabSlug ? 'active' : '' }}"
                @if($activeTab === $tabSlug) aria-current="page" @endif>
                 <i class="fas {{ $tabIcon }} mr-2" aria-hidden="true"></i>
-                {{ $category->folder_name }}
+                {{ $category->display_name }}
                 @if($category->document_category_id)
                     <small class="ml-1">({{ $category->managedCategory?->is_active ? ($category->is_private ? 'Personal' : 'Shared') : 'Inactive' }})</small>
                 @endif
@@ -68,11 +68,11 @@
         @foreach($breadcrumbs as $ancestor)
             <span class="breadcrumb-separator" aria-hidden="true"><i class="fas fa-chevron-right"></i></span>
             <a href="{{ route($docsRoute, ['tab' => $tab, 'folder' => $ancestor->folder_id]) }}" class="breadcrumb-link">
-                {{ $ancestor->folder_name }}
+                {{ $ancestor->display_name }}
             </a>
         @endforeach
         <span class="breadcrumb-separator" aria-hidden="true"><i class="fas fa-chevron-right"></i></span>
-        <span class="breadcrumb-current" aria-current="location">{{ $currentFolder->folder_name }}</span>
+        <span class="breadcrumb-current" aria-current="location">{{ $currentFolder->display_name }}</span>
     </nav>
     @endif
 

@@ -427,11 +427,11 @@
     <p class="guide-intro">Documents is the central file library. Files are grouped by category tabs and an academic folder hierarchy (school year, semester, subject, and type).</p>
     <ol class="guide-steps">
         <li>Click <strong>Documents</strong> in the sidebar.</li>
-        <li>Switch between top-level <strong>category tabs</strong> (for example Academics, Accreditation, Custom Folders).</li>
+        <li>Switch between top-level <strong>category tabs</strong> (for example Accreditation and Certifications, Communication Letter, Custom Folders).</li>
         <li>Open folders using the cards or breadcrumb trail until you reach the correct upload location.</li>
         @if($isFaculty)
         <li>For <strong>Teaching Guides</strong> and <strong>Exam Questionnaires</strong>, navigate to the correct school year → semester → subject (and assessment type for exams), then upload. Submissions stay <strong>pending</strong> until the Dean approves them.</li>
-        <li>For personal or program files, use <strong>Academics</strong> or <strong>Custom Folders</strong> as appropriate.</li>
+        <li>For personal or program files, use <strong>Communication Letter</strong>, <strong>Accreditation and Certifications</strong> or <strong>Custom Folders</strong> as appropriate.</li>
         @elseif($isDean)
         <li>Review shared Teaching Guides and Exam Questionnaires folders, upload program files when needed, and assign recipients when prompted.</li>
         <li>Use <strong>Recent</strong>, <strong>Favorites</strong>, and filters (uploader/date) to find files quickly across the library.</li>

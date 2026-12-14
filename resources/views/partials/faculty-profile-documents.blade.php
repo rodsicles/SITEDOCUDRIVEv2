@@ -12,7 +12,7 @@
         return [
             'id' => $doc->document_id,
             'title' => $doc->document_title,
-            'category' => $doc->category ?: ($doc->folder?->top_level_category ?? 'Other'),
+            'category' => \App\Services\DocumentService::categoryLabel($doc->category ?: ($doc->folder?->top_level_category ?? 'Other')),
             'subject' => $doc->subject ?? '',
             'type' => $doc->document_type ?? '',
             'folder' => $doc->folder?->folder_name ?? 'Uncategorized',
@@ -29,7 +29,7 @@
         @foreach(($documentStats['byCategory'] ?? []) as $category => $count)
             <div class="faculty-profile-docs__stat">
                 <i class="fas fa-folder" aria-hidden="true"></i>
-                <span>{{ $category }}</span>
+                <span>{{ \App\Services\DocumentService::categoryLabel($category) }}</span>
                 <strong>{{ $count }}</strong>
             </div>
         @endforeach

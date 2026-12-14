@@ -12,6 +12,22 @@ class Folder extends Model
 {
     public const CUSTOM_FOLDERS_SLUG = 'custom-folders';
 
+    /** Built-in categories no longer offered (hidden tab, no new uploads; stored records are kept). */
+    public const RETIRED_CATEGORY_SLUGS = ['academics'];
+
+    /**
+     * On-screen names for built-in categories. The stored folder_name stays the same because it is
+     * also the documents.category value and the tab key (URLs, enum, history keep working).
+     */
+    public const DISPLAY_NAMES = ['event-letters' => 'Communication Letter'];
+
+    public function getDisplayNameAttribute(): string
+    {
+        return $this->parent_id === null && isset(self::DISPLAY_NAMES[$this->slug])
+            ? self::DISPLAY_NAMES[$this->slug]
+            : (string) $this->folder_name;
+    }
+
     protected $primaryKey = 'folder_id';
 
     protected $fillable = [

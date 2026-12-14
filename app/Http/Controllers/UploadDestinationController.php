@@ -42,7 +42,7 @@ class UploadDestinationController extends Controller
         $uploadable = $folder && ($academic
             ? ($hierarchy->isTgUploadLeafFolder($folder) || $hierarchy->isEqUploadLeafFolder($folder))
             : ($folder->parent_id && !$folder->isCustomFoldersCategory() && $available->isEmpty()));
-        $serialize = fn (Folder $item) => ['id' => $item->folder_id, 'name' => $item->folder_name];
+        $serialize = fn (Folder $item) => ['id' => $item->folder_id, 'name' => $item->display_name];
         return [
             'folder' => $folder ? $serialize($folder) : null,
             'breadcrumbs' => $folder ? collect($folder->getAncestors())->push($folder)->map($serialize)->values() : [],

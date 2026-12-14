@@ -40,6 +40,7 @@ class FolderService
 
         $tree = Folder::system()
             ->topLevel()
+            ->whereNotIn('slug', Folder::RETIRED_CATEGORY_SLUGS)
             ->when($viewer, fn ($q) => $q->visibleTo($viewer))
             ->with(['children' => function ($query) use ($documentCount) {
                 $query->system()->orderBy('sort_order')

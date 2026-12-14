@@ -14581,6 +14581,7 @@ dialog.ui-dialog.compliance-full-dialog { width: min(860px, calc(100vw - 32px));
 .compliance-full-dialog .compliance-names__col ul { max-height: none; overflow: visible; }
 .compliance-full-dialog .compliance-names__cols { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
 .compliance-person__hint { margin: 0; font-size: 0.8rem; color: var(--site-muted); }
+.compliance-person-dialog .ui-dialog__subtitle, .compliance-full-dialog .ui-dialog__subtitle { color: var(--site-text); }
 .compliance-person__subject { border: 1px solid var(--site-border); }
 .compliance-person__subject-head { display: flex; flex-wrap: wrap; gap: 0.15rem 0.5rem; align-items: baseline; padding: 0.45rem 0.7rem; background: var(--site-surface-subtle); border-bottom: 1px solid var(--site-border); font-size: 0.85rem; color: var(--site-heading); }
 .compliance-person__subject-head span { color: var(--site-muted); font-size: 0.8rem; }

@@ -14564,4 +14564,34 @@ td > .email-status { margin-left: 0; }
 .compliance-names__name { display: block; font-weight: 600; color: var(--site-heading); font-size: 0.85rem; }
 .compliance-names__meta { display: block; font-size: 0.72rem; color: var(--site-muted); }
 .compliance-names__none { font-size: 0.8rem; color: var(--site-muted); }
+.compliance-names__due { margin: 0 0 0.4rem; font-size: 0.75rem; color: var(--site-muted); }
+.compliance-due { display: inline-block; margin-left: 0.35rem; padding: 0 0.35rem; font-size: 0.68rem; font-weight: 600; line-height: 1.5; border: 1px solid currentColor; vertical-align: baseline; }
+.compliance-due--near { color: var(--site-warning); background: var(--site-warning-soft); }
+.compliance-due--past { color: var(--site-danger); background: var(--site-danger-soft); }
+.compliance-chip--pending { border-color: var(--site-border-strong); color: var(--site-muted); }
+.compliance-names__person { display: block; width: 100%; padding: 0.15rem 0.25rem; margin: 0 -0.25rem; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.compliance-names__person:hover { background: var(--site-surface-subtle); }
+.compliance-names__person:hover .compliance-names__name { text-decoration: underline; }
+.compliance-names__person:focus-visible { outline: 2px solid var(--site-primary); outline-offset: 1px; }
+
+/* "Who submitted" modals: person detail and full list */
+dialog.ui-dialog.compliance-person-dialog { width: min(520px, calc(100vw - 32px)); max-height: min(80dvh, 720px); }
+dialog.ui-dialog.compliance-full-dialog { width: min(860px, calc(100vw - 32px)); max-height: min(85dvh, 860px); }
+.compliance-full-dialog .ui-dialog__body > * + * { margin-top: 0; }
+.compliance-full-dialog .compliance-names__col ul { max-height: none; overflow: visible; }
+.compliance-full-dialog .compliance-names__cols { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.compliance-person__hint { margin: 0; font-size: 0.8rem; color: var(--site-muted); }
+.compliance-person__subject { border: 1px solid var(--site-border); }
+.compliance-person__subject-head { display: flex; flex-wrap: wrap; gap: 0.15rem 0.5rem; align-items: baseline; padding: 0.45rem 0.7rem; background: var(--site-surface-subtle); border-bottom: 1px solid var(--site-border); font-size: 0.85rem; color: var(--site-heading); }
+.compliance-person__subject-head span { color: var(--site-muted); font-size: 0.8rem; }
+.compliance-person__files { margin: 0; padding: 0; list-style: none; }
+.compliance-person__file { display: grid; grid-template-columns: 3rem minmax(0, 1fr); column-gap: 0.6rem; padding: 0.4rem 0.7rem; border-top: 1px solid var(--site-border); font-size: 0.82rem; }
+.compliance-person__file:first-child { border-top: 0; }
+.compliance-person__item { grid-row: span 2; font-weight: 700; color: var(--site-heading); }
+.compliance-person__status { font-weight: 600; }
+.compliance-person__note { font-size: 0.75rem; color: var(--site-muted); }
+.compliance-person__file.is-done .compliance-person__status { color: var(--site-primary); }
+.compliance-person__file.is-late .compliance-person__status { color: var(--site-warning); }
+.compliance-person__file.is-missing .compliance-person__status { color: var(--site-danger); }
+.compliance-person__file.is-pending .compliance-person__status { color: var(--site-muted); }
 .request-board-hint { display: block; margin-top: 0.35rem; padding: 0.35rem 0.5rem; border-left: 3px solid var(--site-info); background: var(--site-surface-subtle); font-size: 0.75rem; color: var(--site-text); }

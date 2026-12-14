@@ -118,6 +118,52 @@ class ComplianceAnalyticsTest extends TestCase
         $this->assertStringNotContainsString('Outside Person', $html);
     }
 
+    public function test_names_panel_has_per_subject_detail_course_tags_and_due_labels(): void
+    {
+        $year = SchoolYear::active();
+        $faculty = $this->user('faculty');
+        $course = $this->load($faculty, $year);
+        $this->upload($faculty, $year, $course, 'prelims-tos');
+        SubmissionDeadline::create(['school_year_id' => $year->id, 'semester' => '1st', 'item' => 'prelims', 'due_at' => now()->subDays(2)]);
+        SubmissionDeadline::create(['school_year_id' => $year->id, 'semester' => '1st', 'item' => 'midterms', 'due_at' => now()->addDays(2)]);
+
+        $noLoad = $this->otherProgramFaculty($faculty->employee->program);
+        $this->upload($noLoad, $year, $course, 'prelims-tos');
+
+        $dean = $this->user('dean');
+        $service = app(ComplianceAnalyticsService::class);
+        $names = $service->report($dean, $service->filters($dean, ['semester' => '1st', 'school_year' => $year->start_year]))['names'];
+
+        $prelims = collect($names['semesters']['1st']['prelims']['missing'])->keyBy('user_id');
+        $person = $prelims[$faculty->id];
+        $this->assertSame('past', $person['dueState']);
+        $this->assertSame([['course' => strtoupper($course->code), 'item' => 'TOQ', 'notYetDue' => false]], $person['missingTags']);
+        $this->assertCount(1, $person['subjects']);
+        $this->assertSame(strtoupper($course->code), $person['subjects'][0]['course']);
+        $files = collect($person['subjects'][0]['files'])->keyBy('item');
+        $this->assertSame('Submitted late', $files['TOS']['label'], 'uploaded after the passed deadline');
+        $this->assertSame('Missing', $files['TOQ']['label']);
+        $this->assertSame('2 days overdue', $files['TOQ']['note']);
+        $this->assertSame('past', $names['semesters']['1st']['prelims']['due']['state']);
+
+        $midterms = collect($names['semesters']['1st']['midterms']['missing'])->keyBy('user_id');
+        $this->assertSame('near', $midterms[$faculty->id]['dueState']);
+        $this->assertTrue($midterms[$faculty->id]['missingTags'][0]['notYetDue']);
+
+        $noLoadPerson = $prelims[$noLoad->id];
+        $this->assertNull($noLoadPerson['missingTags'][0]['course']);
+        $this->assertSame('Uploaded for: '.strtoupper($course->code), $noLoadPerson['subjects'][0]['title']);
+
+        Cache::flush();
+        $html = $this->section($dean, 'dean.analytics', ['semester' => '1st']);
+        $this->assertStringContainsString('data-names-person="1st|prelims|'.$faculty->id.'"', $html);
+        $this->assertStringContainsString(strtoupper($course->code).' · missing TOQ', $html);
+        $this->assertStringContainsString('Past due date', $html);
+        $this->assertStringContainsString('Near due date', $html);
+        $this->assertStringContainsString('data-names-full-dialog', $html);
+        $this->assertStringContainsString('data-names-data', $html);
+    }
+
     public function test_section_renders_a_report_cached_before_the_names_panel_existed(): void
     {
         $dean = $this->user('dean');

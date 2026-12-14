@@ -91,7 +91,7 @@
     <aside class="compliance-names" data-compliance-names aria-labelledby="compliance-names-heading">
         <div class="compliance-names__head">
             <h4 id="compliance-names-heading">Who submitted · S.Y. {{ $f['school_year'] }}–{{ $f['school_year'] + 1 }}</h4>
-            <a href="#compliance-list" class="compliance-names__all">See full list</a>
+            <a href="#compliance-list" class="compliance-names__all" data-names-full>See full list</a>
         </div>
         <div class="compliance-names__switch" role="group" aria-label="Semester">
             @foreach(['1st' => '1st Sem', '2nd' => '2nd Sem'] as $sem => $label)
@@ -107,6 +107,11 @@
             @foreach($bySection as $section => $cols)
             <div class="compliance-names__pane" data-names-pane="{{ $sem }}|{{ $section }}" @if($sem !== $names['defaultSemester'] || $section !== $names['defaultSection']) hidden @endif>
                 <p class="sr-only">{{ $sem }} Semester, {{ $sections[$section] }}</p>
+                @if(!empty($cols['due']))
+                <p class="compliance-names__due">Due {{ $cols['due']['label'] }}
+                    @if($cols['due']['state'] === 'near')<span class="compliance-due compliance-due--near">Near due date</span>@elseif($cols['due']['state'] === 'past')<span class="compliance-due compliance-due--past">Past due date</span>@endif
+                </p>
+                @endif
                 @if($cols['submitted'] === [] && $cols['missing'] === [])
                     <p class="compliance-chart__empty">No faculty in scope for this semester.</p>
                 @else
@@ -117,13 +122,20 @@
                         <ul>
                             @forelse($cols[$col] as $p)
                             <li>
-                                <span class="compliance-names__name">{{ $p['name'] }}</span>
-                                <span class="compliance-names__meta">{{ $p['program'] }}@if($p['noLoad']) · no load on file @endif</span>
-                                <span class="compliance-names__chips">
-                                    @foreach($p['done'] as $d)<span class="compliance-chip compliance-chip--done">{{ $d }} ✓</span>@endforeach
-                                    @foreach($p['missing'] as $m)<span class="compliance-chip compliance-chip--missing">missing {{ $m }}</span>@endforeach
-                                    @if($p['late'])<span class="compliance-chip compliance-chip--late">Late</span>@endif
-                                </span>
+                                <button type="button" class="compliance-names__person" data-names-person="{{ $sem }}|{{ $section }}|{{ $p['user_id'] }}" aria-haspopup="dialog">
+                                    <span class="compliance-names__name">{{ $p['name'] }}</span>
+                                    <span class="compliance-names__meta">{{ $p['program'] }}@if($p['noLoad']) · no load on file @endif
+                                        @if(($p['dueState'] ?? null) === 'near')<span class="compliance-due compliance-due--near">Near due date</span>@elseif(($p['dueState'] ?? null) === 'past')<span class="compliance-due compliance-due--past">Past due date</span>@endif
+                                    </span>
+                                    <span class="compliance-names__chips">
+                                        @if($p['missing'] === [])
+                                            @foreach($p['done'] as $d)<span class="compliance-chip compliance-chip--done">{{ $d }} ✓</span>@endforeach
+                                        @else
+                                            @foreach($p['missingTags'] ?? [] as $tag)<span class="compliance-chip {{ $tag['notYetDue'] ? 'compliance-chip--pending' : 'compliance-chip--missing' }}">@if($tag['course']){{ $tag['course'] }} · @endif{{ $tag['notYetDue'] ? $tag['item'].' not yet due' : 'missing '.$tag['item'] }}</span>@endforeach
+                                        @endif
+                                        @if($p['late'])<span class="compliance-chip compliance-chip--late">Late</span>@endif
+                                    </span>
+                                </button>
                             </li>
                             @empty
                             <li class="compliance-names__none">None</li>
@@ -136,8 +148,43 @@
             </div>
             @endforeach
         @endforeach
-        <p class="compliance-note">A–Z, not a ranking. “No load on file” = checked by uploads because no finalized Teacher's Load exists.</p>
+        <p class="compliance-note">A–Z, not a ranking. Click a name to see each subject. “No load on file” = checked by uploads because no finalized Teacher's Load exists. “Near due date” = due within {{ \App\Services\ComplianceAnalyticsService::NEAR_DUE_DAYS }} days with files still missing.</p>
+        @php
+            $personData = [];
+            foreach ($names['semesters'] as $sem => $bySection) {
+                foreach ($bySection as $section => $cols) {
+                    foreach (array_merge($cols['submitted'], $cols['missing']) as $p) {
+                        $personData[$sem.'|'.$section.'|'.$p['user_id']] = [
+                            'name' => $p['name'], 'program' => $p['program'], 'noLoad' => $p['noLoad'],
+                            'dueState' => $p['dueState'] ?? null, 'subjects' => $p['subjects'] ?? [],
+                            'context' => $sem.' Semester · '.$sections[$section],
+                        ];
+                    }
+                }
+            }
+        @endphp
+        <script type="application/json" data-names-data>@json($personData)</script>
     </aside>
+    <dialog class="ui-dialog compliance-person-dialog" data-names-person-dialog aria-labelledby="compliance-person-title">
+        <header class="ui-dialog__head">
+            <div>
+                <h2 id="compliance-person-title" class="ui-dialog__title" data-person-title></h2>
+                <p class="ui-dialog__subtitle" data-person-subtitle></p>
+            </div>
+            <button type="button" class="ui-dialog__close" data-dialog-close aria-label="Close">&times;</button>
+        </header>
+        <div class="ui-dialog__body" data-person-body></div>
+    </dialog>
+    <dialog class="ui-dialog compliance-full-dialog" data-names-full-dialog aria-labelledby="compliance-full-title">
+        <header class="ui-dialog__head">
+            <div>
+                <h2 id="compliance-full-title" class="ui-dialog__title">Who submitted · S.Y. {{ $f['school_year'] }}–{{ $f['school_year'] + 1 }}</h2>
+                <p class="ui-dialog__subtitle">A–Z, not a ranking. Click a name to see each subject.</p>
+            </div>
+            <button type="button" class="ui-dialog__close" data-dialog-close aria-label="Close">&times;</button>
+        </header>
+        <div class="ui-dialog__body" data-full-body></div>
+    </dialog>
     @endif
     </div>
 

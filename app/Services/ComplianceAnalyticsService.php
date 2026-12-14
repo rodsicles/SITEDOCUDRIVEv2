@@ -31,7 +31,10 @@ use Illuminate\Support\Facades\Schema;
 class ComplianceAnalyticsService
 {
     /** Bump when the report shape changes so cached reports from an older deploy are not reused. */
-    public const CACHE_VERSION = 2;
+    public const CACHE_VERSION = 3;
+
+    /** Missing files due within this many days are flagged "Near due date". */
+    public const NEAR_DUE_DAYS = 3;
 
     public const ITEMS = ['tos' => 'TOS', 'toq' => 'TOQ', 'tg' => 'TG', 'lb' => 'LB'];
 
@@ -145,22 +148,130 @@ class ComplianceAnalyticsService
                         }
                     }
 
+                    $noLoad = (bool) ($first['no_load'] ?? false);
+
                     return [
                         'user_id' => $first['user_id'], 'name' => $first['name'], 'program' => $first['program'],
-                        'noLoad' => (bool) ($first['no_load'] ?? false),
+                        'noLoad' => $noLoad,
                         'done' => $done, 'missing' => $missing,
+                        'missingTags' => $this->missingTags($items, $noLoad),
                         'late' => $items->contains('status', 'late'),
+                        'dueState' => $this->dueState($items),
+                        'subjects' => $this->subjectDetails($items, $noLoad),
                     ];
                 })->sortBy(fn ($p) => mb_strtolower($p['name']), SORT_NATURAL)->values();
 
                 $semesters[$semester][$section] = [
                     'submitted' => $people->filter(fn ($p) => $p['missing'] === [])->values()->all(),
                     'missing' => $people->filter(fn ($p) => $p['missing'] !== [])->values()->all(),
+                    'due' => $this->sectionDue($set),
                 ];
             }
         }
 
         return ['semesters' => $semesters, 'defaultSemester' => $filters['semester'], 'defaultSection' => $this->defaultSection($filters)];
+    }
+
+    /** One tag per missing file: "IT301 · TOQ" for a course on the load, "TOQ" when there is no load. */
+    private function missingTags(Collection $items, bool $noLoad): array
+    {
+        return $items->whereIn('status', ['not_submitted', 'not_yet_due'])
+            ->map(fn ($r) => [
+                'course' => $noLoad ? null : $r['course'],
+                'item' => self::ITEMS[$r['item']],
+                'notYetDue' => $r['status'] === 'not_yet_due',
+            ])
+            ->unique(fn ($t) => $t['course'].'|'.$t['item'])
+            ->sortBy(fn ($t) => $t['course'].'|'.array_search($t['item'], array_values(self::ITEMS), true))
+            ->values()->all();
+    }
+
+    /** "past" when a missing file's deadline has passed, "near" when one is due within NEAR_DUE_DAYS, else null. */
+    private function dueState(Collection $items): ?string
+    {
+        $open = $items->whereIn('status', ['not_submitted', 'not_yet_due'])->filter(fn ($r) => $r['due_at']);
+        if ($open->contains(fn ($r) => $r['due_at']->isPast())) {
+            return 'past';
+        }
+
+        return $open->contains(fn ($r) => $r['due_at']->lte(now()->addDays(self::NEAR_DUE_DAYS))) ? 'near' : null;
+    }
+
+    /** Deadline shown above a names pane: the latest due date in the section and its state. */
+    private function sectionDue(Collection $set): ?array
+    {
+        $due = $set->pluck('due_at')->filter()->sort()->last();
+        if (!$due) {
+            return null;
+        }
+        $open = $set->whereIn('status', ['not_submitted', 'not_yet_due'])->isNotEmpty();
+
+        return [
+            'label' => $due->format('M j, Y g:i A'),
+            'state' => !$open ? null : ($due->isPast() ? 'past' : ($due->lte(now()->addDays(self::NEAR_DUE_DAYS)) ? 'near' : null)),
+        ];
+    }
+
+    /**
+     * Per-subject detail for the person modal. With a load: every assigned course and its required files.
+     * Without one: each required file, plus the subject folders the person uploaded into.
+     *
+     * @return list<array{course: ?string, title: ?string, files: list<array{item: string, status: string, label: string, note: ?string}>}>
+     */
+    private function subjectDetails(Collection $items, bool $noLoad): array
+    {
+        $file = fn (array $r) => [
+            'item' => self::ITEMS[$r['item']],
+            'status' => $r['status'],
+            'label' => match ($r['status']) {
+                'on_time' => 'Submitted',
+                'late' => 'Submitted late',
+                'not_yet_due' => 'Not yet due',
+                default => 'Missing',
+            },
+            'note' => $this->dueNote($r),
+        ];
+        $order = fn (array $r) => array_search($r['item'], array_keys(self::ITEMS), true);
+
+        if ($noLoad) {
+            $uploaded = $items->pluck('uploaded_courses')->flatten()->filter()->unique()->sort()->values()->all();
+
+            return [[
+                'course' => null,
+                'title' => $uploaded ? 'Uploaded for: '.implode(', ', $uploaded) : 'No uploads yet',
+                'files' => $items->sortBy($order)->map($file)->values()->all(),
+            ]];
+        }
+
+        return $items->groupBy('course')->sortKeys(SORT_NATURAL)->map(fn (Collection $rows, $course) => [
+            'course' => (string) $course,
+            'title' => (string) ($rows->first()['course_title'] ?? ''),
+            'files' => $rows->sortBy($order)->map($file)->values()->all(),
+        ])->values()->all();
+    }
+
+    /** "Due in 2 days", "Due today", "3 days overdue", "Submitted Dec 4" — short note for one file. */
+    private function dueNote(array $r): ?string
+    {
+        if ($r['submitted_at']) {
+            return 'Submitted '.$r['submitted_at']->format('M j, Y');
+        }
+        $due = $r['due_at'];
+        if (!$due) {
+            return 'No deadline set';
+        }
+        if ($due->isPast()) {
+            $days = (int) $due->copy()->startOfDay()->diffInDays(now()->startOfDay());
+
+            return $days < 1 ? 'Overdue since '.$due->format('g:i A').' today' : $days.' day'.($days === 1 ? '' : 's').' overdue';
+        }
+        $days = (int) now()->startOfDay()->diffInDays($due->copy()->startOfDay());
+
+        return match (true) {
+            $days === 0 => 'Due today, '.$due->format('g:i A'),
+            $days === 1 => 'Due tomorrow, '.$due->format('g:i A'),
+            default => 'Due in '.$days.' days ('.$due->format('M j').')',
+        };
     }
 
     /** The term whose deadline is next (or most recent), else Prelims. */
@@ -200,6 +311,7 @@ class ComplianceAnalyticsService
 
         $span = $year->start_year.'-'.$year->end_year;
         $first = [];
+        $courses = [];
         foreach (['eq', 'tg'] as $kind) {
             Document::query()
                 ->join('folders', 'folders.folder_id', '=', 'documents.folder_id')
@@ -208,7 +320,7 @@ class ComplianceAnalyticsService
                 ->selectRaw('documents.uploaded_by as uid, folders.slug as slug, MIN(documents.created_at) as first_at')
                 ->groupBy('documents.uploaded_by', 'folders.slug')
                 ->get()
-                ->each(function ($d) use (&$first, $kind) {
+                ->each(function ($d) use (&$first, &$courses, $kind) {
                     $key = $kind === 'eq'
                         ? (preg_match('/-(prelims|midterms|finals)-(tos|toq)$/', $d->slug, $m) ? $m[2].'|'.$m[1] : null)
                         : (preg_match('/-(tg|lb)$/', $d->slug, $m) ? $m[1].'|' : null);
@@ -216,6 +328,9 @@ class ComplianceAnalyticsService
                         $at = Carbon::parse($d->first_at);
                         $slot = $d->uid.'|'.$key;
                         $first[$slot] = isset($first[$slot]) && $first[$slot]->lt($at) ? $first[$slot] : $at;
+                        if (preg_match('/-(?:subject|course)-(.+?)-(?:(?:prelims|midterms|finals)-(?:tos|toq)|tg|lb)$/', $d->slug, $c)) {
+                            $courses[$slot][] = strtoupper($c[1]);
+                        }
                     }
                 });
         }
@@ -244,6 +359,7 @@ class ComplianceAnalyticsService
                     'status' => $at ? ($due && $at->gt($due) ? 'late' : 'on_time') : ($due && $due->gt($now) ? 'not_yet_due' : 'not_submitted'),
                     'label' => $this->itemLabel($item, $term),
                     'no_load' => true,
+                    'uploaded_courses' => array_values(array_unique($courses[$user->id.'|'.$item.'|'.$term] ?? [])),
                 ]);
             }
         }

@@ -136,6 +136,13 @@ if (document.getElementById('systemUsageChart')) {
     });
 }
 
+// Submission compliance charts (Analytics pages)
+if (document.querySelector('[data-compliance-chart]')) {
+    import('./compliance-charts.js').catch(err => {
+        console.error('Failed to load compliance charts:', err);
+    });
+}
+
 // Lazy load FullCalendar only if calendar element exists
 if (document.getElementById('calendar')) {
     import('./calendar-loader.js').catch(err => {

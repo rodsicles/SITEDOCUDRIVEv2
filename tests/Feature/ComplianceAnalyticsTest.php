@@ -1,0 +1,161 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Mail\SystemNotificationMail;
+use App\Models\Course;
+use App\Models\Document;
+use App\Models\Employee;
+use App\Models\Folder;
+use App\Models\Notification;
+use App\Models\Role;
+use App\Models\SchoolYear;
+use App\Models\SubmissionDeadline;
+use App\Models\TeacherLoad;
+use App\Models\User;
+use App\Services\ComplianceAnalyticsService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Tests\TestCase;
+
+class ComplianceAnalyticsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        Cache::flush();
+    }
+
+    private function user(string $username): User
+    {
+        return User::where('username', $username)->with('employee', 'role')->firstOrFail();
+    }
+
+    /** Finalized 1st-sem load: one lecture course (no LB) for $faculty. */
+    private function load(User $faculty, SchoolYear $year, ?Course $course = null): Course
+    {
+        $course ??= Course::active()->where('program', $faculty->employee->program)->orderBy('code')->firstOrFail();
+        $load = TeacherLoad::create([
+            'employee_id' => $faculty->employee->employee_id, 'school_year_id' => $year->id, 'semester' => '1st',
+            'program' => $faculty->employee->program, 'faculty_name' => $faculty->employee->full_name, 'department' => 'SITE',
+            'academic_year' => 'Current', 'employment_status' => 'Full-Time Faculty', 'status' => 'finalized', 'finalized_at' => now(),
+        ]);
+        $load->items()->create(['kind' => 'course', 'course_id' => $course->id, 'course_code' => $course->code, 'title' => $course->title, 'position' => 0, 'lecture_units' => 3, 'lab_units' => 0]);
+
+        return $course;
+    }
+
+    private function upload(User $faculty, SchoolYear $year, Course $course, string $suffix, string $prefix = 'eq'): void
+    {
+        $slug = $prefix.'-1st-'.$year->start_year.'-'.$year->end_year.'-subject-'.strtolower($course->code).'-'.$suffix;
+        $folder = Folder::firstOrCreate(['slug' => $slug], ['folder_name' => strtoupper($suffix), 'is_system' => true, 'school_year_id' => $year->id]);
+        Document::create(['uploaded_by' => $faculty->id, 'folder_id' => $folder->folder_id, 'document_title' => $suffix, 'file_path' => $suffix.'.pdf', 'document_type' => 'pdf', 'category' => 'Exam Questionnaires']);
+    }
+
+    private function otherProgramFaculty(string $program): User
+    {
+        $user = User::create(['role_id' => Role::idFor(Role::FACULTY), 'username' => 'faculty-'.strtolower($program), 'name' => 'Zed Other', 'password' => Hash::make('password123'), 'status' => 'Active', 'must_change_password' => false]);
+        Employee::create(['user_id' => $user->id, 'employee_no' => 'CMP-'.$program, 'full_name' => 'Zed Other', 'program' => $program, 'position' => 'Faculty Employee']);
+
+        return $user->fresh(['employee', 'role']);
+    }
+
+    /** Render only the compliance section (the full Analytics page uses MySQL-only DATE_FORMAT elsewhere). */
+    private function section(User $viewer, string $route, array $query): string
+    {
+        $this->actingAs($viewer);
+        $service = app(ComplianceAnalyticsService::class);
+
+        return view('partials.compliance-analytics', [
+            'compliance' => $service->report($viewer, $service->filters($viewer, $query)),
+            'analyticsRoute' => $route,
+            'schoolYearOptions' => SchoolYear::filterOptions(),
+        ])->render();
+    }
+
+    public function test_dean_sees_term_status_counts_and_status_filtered_people_list(): void
+    {
+        $year = SchoolYear::active();
+        $faculty = $this->user('faculty');
+        $course = $this->load($faculty, $year);
+        SubmissionDeadline::create(['school_year_id' => $year->id, 'semester' => '1st', 'item' => 'prelims', 'due_at' => now()->subDay()]);
+        $this->upload($faculty, $year, $course, 'prelims-tos');
+
+        $dean = $this->user('dean');
+        $service = app(ComplianceAnalyticsService::class);
+        $report = $service->report($dean, $service->filters($dean, ['semester' => '1st', 'school_year' => $year->start_year]));
+
+        // 1 course → TG + 3 terms × (TOS, TOQ) = 7 required files; 1 submitted (late, after the deadline? no: uploaded now > due yesterday).
+        $this->assertSame(7, $report['totals']['required']);
+        $this->assertSame(1, $report['totals']['late']);
+        $prelimsToq = collect($report['byTerm'])->firstWhere('label', 'Prelims TOQ');
+        $this->assertSame(1, $prelimsToq['not_submitted']);
+        $prelimsTos = collect($report['byTerm'])->firstWhere('label', 'Prelims TOS');
+        $this->assertSame(1, $prelimsTos['late']);
+
+        $html = $this->section($dean, 'dean.analytics', ['semester' => '1st', 'status' => 'not_submitted']);
+        foreach (['Submission compliance', 'TOS &amp; TOQ by term', e($faculty->employee->full_name), 'not a ranking', 'Remind', 'data-compliance-chart="status"'] as $needle) {
+            $this->assertStringContainsString($needle, $html);
+        }
+        Cache::flush();
+        $this->assertStringContainsString('No faculty match these filters.', $this->section($dean, 'dean.analytics', ['semester' => '1st', 'status' => 'submitted']));
+    }
+
+    public function test_coordinator_sees_only_handled_programs_and_cannot_remind_outside_them(): void
+    {
+        $year = SchoolYear::active();
+        $coordinator = $this->user('coordinator');
+        $otherProgram = collect(\App\Models\Program::codes())->first(fn ($code) => $code !== $coordinator->employee->program);
+        $outsider = $this->otherProgramFaculty($otherProgram);
+        $this->load($outsider, $year, Course::active()->where('program', $otherProgram)->orderBy('code')->first() ?? Course::create(['code' => 'ZZ101', 'title' => 'Other', 'program' => $otherProgram, 'is_active' => true]));
+
+        $service = app(ComplianceAnalyticsService::class);
+        $rows = $service->rows($coordinator, $year->id, '1st', null);
+        $this->assertFalse($rows->contains('user_id', $outsider->id));
+
+        $this->actingAs($coordinator)->post(route('analytics.compliance.remind'), ['user_id' => $outsider->id, 'semester' => '1st'])->assertNotFound();
+        $this->actingAs($this->user('faculty'))->post(route('analytics.compliance.remind'), ['user_id' => $outsider->id])->assertForbidden();
+    }
+
+    public function test_faculty_sees_only_their_own_checklist(): void
+    {
+        $year = SchoolYear::active();
+        $faculty = $this->user('faculty');
+        $course = $this->load($faculty, $year);
+        $peer = $this->otherProgramFaculty(collect(\App\Models\Program::codes())->first(fn ($code) => $code !== $faculty->employee->program));
+        $this->load($peer, $year, Course::active()->where('program', $peer->employee->program)->orderBy('code')->first() ?? Course::create(['code' => 'ZZ102', 'title' => 'Other', 'program' => $peer->employee->program, 'is_active' => true]));
+
+        $html = $this->section($faculty, 'faculty.analytics', ['semester' => '1st']);
+        $this->assertStringContainsString('My submissions', $html);
+        $this->assertStringContainsString('Your checklist', $html);
+        $this->assertStringContainsString('Missing: '.strtoupper($course->code), $html);
+        $this->assertStringNotContainsString('Zed Other', $html);
+        $this->assertStringNotContainsString('Who submitted', $html);
+    }
+
+    public function test_dean_reminds_once_a_day_and_exports_csv(): void
+    {
+        Mail::fake();
+        $year = SchoolYear::active();
+        $faculty = $this->user('faculty');
+        $faculty->forceFill(['email' => 'cmp@example.com'])->save();
+        $faculty->forceFill(['email_verified_at' => now()])->save();
+        $course = $this->load($faculty, $year);
+        $dean = $this->user('dean');
+
+        $this->actingAs($dean)->post(route('analytics.compliance.remind'), ['user_id' => $faculty->id, 'semester' => '1st', 'term' => 'prelims'])->assertSessionHas('success');
+        $this->assertTrue(Notification::where('user_id', $faculty->id)->where('message', 'like', '%reminded you to submit%'.strtoupper($course->code).' Prelims TOS%')->exists());
+        Mail::assertQueued(SystemNotificationMail::class, fn ($mail) => $mail->hasTo('cmp@example.com'));
+        $this->post(route('analytics.compliance.remind'), ['user_id' => $faculty->id, 'semester' => '1st', 'term' => 'prelims'])->assertSessionHas('error');
+
+        $csv = $this->get(route('analytics.compliance.export', ['semester' => '1st', 'status' => 'not_submitted']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('Faculty,Program,Course', $csv);
+        $this->assertStringContainsString(strtoupper($course->code), $csv);
+        $this->assertSame(8, substr_count(trim($csv), "\n") + 1, 'Header + 7 missing files');
+    }
+}

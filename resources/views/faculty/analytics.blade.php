@@ -11,6 +11,8 @@
 
 @section('content')
 <div class="analytics-page">
+    @include('partials.compliance-analytics')
+
     @include('partials.engagement-analytics')
 
     @include('partials.submission-analytics')

@@ -1,0 +1,460 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Document;
+use App\Models\DocumentRequestRecipient;
+use App\Models\ExamQuestionnaire;
+use App\Models\Folder;
+use App\Models\SchoolYear;
+use App\Models\SubmissionComment;
+use App\Models\SubmissionView;
+use App\Models\TeacherLoad;
+use App\Models\TeachingGuide;
+use App\Models\User;
+use App\Support\CourseCatalog;
+use App\Support\SchoolTerm;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Submission compliance analytics (not a ranking): who owes which TG / LB / TOS / TOQ file.
+ *
+ * Expected files = each course item in a finalized teacher load for the term
+ * (TG; LB only when lab units > 0; TOS + TOQ for Prelims, Midterms, Finals).
+ * Submitted = that faculty member uploaded a file into the course's matching leaf folder
+ * (same rule as SubmissionDeadlineService). Statuses: on_time, late, not_yet_due, not_submitted.
+ * People are always listed alphabetically; programs in fixed catalog order.
+ */
+class ComplianceAnalyticsService
+{
+    public const ITEMS = ['tos' => 'TOS', 'toq' => 'TOQ', 'tg' => 'TG', 'lb' => 'LB'];
+
+    public const TERMS = AcademicHierarchyService::EQ_ASSESSMENT_FOLDERS;
+
+    public const STATUSES = [
+        'on_time' => 'Submitted on time',
+        'late' => 'Submitted late',
+        'not_yet_due' => 'Not yet due',
+        'not_submitted' => 'Not submitted',
+    ];
+
+    public const LIST_FILTERS = ['all' => 'All', 'submitted' => 'Submitted', 'not_submitted' => 'Not submitted', 'late' => 'Late'];
+
+    public function __construct(private readonly SubmissionDeadlineService $deadlines) {}
+
+    /**
+     * Normalize compliance filters. Program scope is enforced here (Coordinator: handled programs; Faculty: self).
+     * @return array{school_year: int, school_year_id: ?int, semester: string, program: ?string, term: ?string, item: ?string, status: string, q: string}
+     */
+    public function filters(User $viewer, array $input): array
+    {
+        $base = app(SubmissionAnalyticsService::class)->normalizeFilters($viewer, $input);
+        $semester = in_array($input['semester'] ?? null, ['1st', '2nd'], true) ? $input['semester'] : null;
+        if (!$semester) {
+            $current = SchoolTerm::current();
+            $semester = in_array($current, ['1st', '2nd'], true) ? $current : SchoolTerm::SECOND;
+        }
+
+        return [
+            'school_year' => (int) $base['school_year'],
+            'school_year_id' => $base['school_year_id'],
+            'semester' => $semester,
+            'program' => $viewer->isFaculty() ? null : $base['program'],
+            'term' => array_key_exists($input['term'] ?? '', self::TERMS) ? $input['term'] : null,
+            'item' => array_key_exists($input['item'] ?? '', self::ITEMS) ? $input['item'] : null,
+            'status' => array_key_exists($input['status'] ?? '', self::LIST_FILTERS) ? $input['status'] : 'all',
+            'q' => mb_substr(trim((string) ($input['q'] ?? '')), 0, 80),
+        ];
+    }
+
+    /** Everything the compliance section needs (cached 10 minutes per viewer + filters). */
+    public function report(User $viewer, array $filters): array
+    {
+        $key = 'compliance_analytics_'.md5(json_encode([$viewer->id, $viewer->role?->role_name, \App\Support\CoordinatorDepartment::programs($viewer), $filters]));
+
+        return Cache::remember($key, now()->addMinutes(10), function () use ($viewer, $filters) {
+            $rows = $this->rows($viewer, $filters['school_year_id'], $filters['semester'], $filters['program']);
+            $previous = $this->previousTerm($filters['school_year'], $filters['semester']);
+            $previousRows = $previous ? $this->rows($viewer, $previous['school_year_id'], $previous['semester'], $filters['program']) : collect();
+            $requests = $this->requests($viewer, $filters);
+
+            return [
+                'filters' => $filters,
+                'termLabel' => $filters['semester'].' Semester · S.Y. '.$filters['school_year'].'–'.($filters['school_year'] + 1),
+                'generatedAt' => now(),
+                'totals' => $this->totals($rows),
+                'headline' => $this->headline($rows, $previousRows, $previous, $requests),
+                'byTerm' => $this->byItem($rows, true),
+                'byGuide' => $this->byItem($rows, false),
+                'byProgram' => $viewer->isFaculty() ? [] : $this->byProgram($rows),
+                'timing' => $this->timing($rows),
+                'people' => $viewer->isFaculty() ? [] : $this->people($rows, $filters),
+                'checklist' => $viewer->isFaculty() ? $this->checklist($rows) : [],
+                'requests' => $requests,
+                'review' => $viewer->isFaculty() ? null : $this->reviewSpeed($viewer, $filters),
+                'rows' => $rows->values()->all(),
+            ];
+        });
+    }
+
+    /**
+     * One row per faculty × course × required file.
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function rows(User $viewer, ?int $schoolYearId, string $semester, ?string $program): Collection
+    {
+        $year = $schoolYearId ? SchoolYear::find($schoolYearId) : null;
+        if (!$year) {
+            return collect();
+        }
+
+        $programs = $program ? [$program] : CourseCatalog::programsForUser($viewer);
+        $loads = TeacherLoad::query()
+            ->where('school_year_id', $year->id)->where('semester', $semester)->where('status', 'finalized')
+            ->when($programs !== null, fn ($q) => $q->whereIn('program', $programs))
+            ->when($viewer->isFaculty(), fn ($q) => $q->where('employee_id', $viewer->employee?->employee_id ?? 0))
+            ->with(['items.course', 'employee.user'])
+            ->get();
+
+        $deadlines = $this->deadlines->forTerm($year->id, $semester);
+        $span = $year->start_year.'-'.$year->end_year;
+        $expected = [];
+        foreach ($loads as $load) {
+            $user = $load->employee?->user;
+            if (!$user || $user->status !== 'Active') {
+                continue;
+            }
+            foreach ($load->items as $item) {
+                $code = trim((string) ($item->course?->code ?? $item->course_code));
+                if ($item->kind !== 'course' || $code === '') {
+                    continue;
+                }
+                $slugCode = strtolower($code);
+                $base = [
+                    'user_id' => (int) $user->id,
+                    'name' => $load->employee->full_name ?: $user->username,
+                    'program' => (string) $load->program,
+                    'course' => strtoupper($code),
+                    'course_title' => (string) ($item->course?->title ?? $item->title),
+                ];
+                $pieces = [['tg', null]];
+                if ((float) $item->lab_units > 0) {
+                    $pieces[] = ['lb', null];
+                }
+                foreach (array_keys(self::TERMS) as $term) {
+                    $pieces[] = ['tos', $term];
+                    $pieces[] = ['toq', $term];
+                }
+                foreach ($pieces as [$kind, $term]) {
+                    $prefix = ($term ? 'eq' : 'tg')."-{$semester}-{$span}";
+                    $suffix = $term ? "{$term}-{$kind}" : $kind;
+                    // Same course in two sections counts once.
+                    $expected["{$user->id}|{$slugCode}|{$kind}|{$term}"] ??= $base + [
+                        'item' => $kind,
+                        'term' => $term,
+                        'slugs' => ["{$prefix}-subject-{$slugCode}-{$suffix}", "{$prefix}-course-{$slugCode}-{$suffix}"],
+                        'due_at' => $deadlines->get($term ?? $kind)?->due_at,
+                    ];
+                }
+            }
+        }
+        if ($expected === []) {
+            return collect();
+        }
+
+        $slugs = collect($expected)->pluck('slugs')->flatten()->unique()->values();
+        $folderIds = collect();
+        foreach ($slugs->chunk(500) as $chunk) {
+            $folderIds = $folderIds->union(Folder::whereIn('slug', $chunk->all())->pluck('folder_id', 'slug'));
+        }
+        $first = collect();
+        if ($folderIds->isNotEmpty()) {
+            $userIds = collect($expected)->pluck('user_id')->unique()->values()->all();
+            $first = Document::query()
+                ->whereIn('folder_id', $folderIds->values()->all())->whereIn('uploaded_by', $userIds)
+                ->selectRaw('folder_id, uploaded_by, MIN(created_at) as first_at')
+                ->groupBy('folder_id', 'uploaded_by')->get()
+                ->mapWithKeys(fn ($d) => [$d->folder_id.'|'.$d->uploaded_by => Carbon::parse($d->first_at)]);
+        }
+
+        $now = now();
+
+        return collect($expected)->map(function (array $row) use ($folderIds, $first, $now) {
+            $submittedAt = collect($row['slugs'])
+                ->map(fn ($slug) => isset($folderIds[$slug]) ? $first->get($folderIds[$slug].'|'.$row['user_id']) : null)
+                ->filter()->sort()->first();
+            $due = $row['due_at'];
+            $status = $submittedAt
+                ? ($due && $submittedAt->gt($due) ? 'late' : 'on_time')
+                : ($due && $due->gt($now) ? 'not_yet_due' : 'not_submitted');
+            unset($row['slugs']);
+
+            return $row + ['submitted_at' => $submittedAt, 'status' => $status, 'label' => $this->itemLabel($row['item'], $row['term'])];
+        })->sortBy(fn ($r) => mb_strtolower($r['name']).'|'.$r['course'].'|'.$r['term'].'|'.$r['item'], SORT_NATURAL)->values();
+    }
+
+    public function itemLabel(string $item, ?string $term): string
+    {
+        return trim(($term ? self::TERMS[$term].' ' : '').self::ITEMS[$item]);
+    }
+
+    /** Rows narrowed by the list filters (term, item, search). Status applies per person in people(). */
+    public function filterRows(Collection $rows, array $filters): Collection
+    {
+        return $rows
+            ->when($filters['term'], fn ($c, $term) => $c->where('term', $term))
+            ->when($filters['item'], fn ($c, $item) => $c->where('item', $item))
+            ->when($filters['q'] !== '', fn ($c) => $c->filter(fn ($r) => str_contains(mb_strtolower($r['name'].' '.$r['course']), mb_strtolower($filters['q']))))
+            ->values();
+    }
+
+    private function totals(Collection $rows): array
+    {
+        $counts = collect(self::STATUSES)->map(fn ($label, $key) => $rows->where('status', $key)->count())->all();
+        $required = $rows->count();
+        $submitted = $counts['on_time'] + $counts['late'];
+
+        return $counts + [
+            'required' => $required,
+            'submitted' => $submitted,
+            'rate' => $required ? round($submitted * 100 / $required, 1) : null,
+            'faculty' => $rows->pluck('user_id')->unique()->count(),
+        ];
+    }
+
+    /** Chart data: EQ terms × TOS/TOQ (true) or TG/LB (false), stacked by status. */
+    private function byItem(Collection $rows, bool $exam): array
+    {
+        $groups = [];
+        if ($exam) {
+            foreach (self::TERMS as $term => $termLabel) {
+                foreach (['tos', 'toq'] as $item) {
+                    $groups[] = ['label' => $termLabel.' '.self::ITEMS[$item], 'term' => $term, 'item' => $item, 'rows' => $rows->where('term', $term)->where('item', $item)];
+                }
+            }
+        } else {
+            foreach (['tg' => 'Teaching Guide (TG)', 'lb' => 'Lab Manual (LB)'] as $item => $label) {
+                $groups[] = ['label' => $label, 'term' => null, 'item' => $item, 'rows' => $rows->whereNull('term')->where('item', $item)];
+            }
+        }
+
+        return collect($groups)->map(fn ($g) => [
+            'label' => $g['label'], 'term' => $g['term'], 'item' => $g['item'], 'total' => $g['rows']->count(),
+        ] + collect(self::STATUSES)->map(fn ($l, $s) => $g['rows']->where('status', $s)->count())->all())->all();
+    }
+
+    /** Completion % per program, catalog order (never sorted by result). */
+    private function byProgram(Collection $rows): array
+    {
+        return collect(\App\Models\Program::codes())
+            ->map(function ($code) use ($rows) {
+                $set = $rows->where('program', $code);
+                $done = $set->whereIn('status', ['on_time', 'late'])->count();
+
+                return ['program' => $code, 'required' => $set->count(), 'submitted' => $done, 'rate' => $set->count() ? round($done * 100 / $set->count(), 1) : null];
+            })
+            ->filter(fn ($p) => $p['required'] > 0)->values()->all();
+    }
+
+    /** When files arrive relative to their deadline (only items that have one). */
+    private function timing(Collection $rows): array
+    {
+        $buckets = ['More than 7 days early' => 0, '4–7 days early' => 0, '1–3 days early' => 0, 'On the due day' => 0, 'After the deadline' => 0];
+        foreach ($rows as $row) {
+            if (!$row['submitted_at'] || !$row['due_at']) {
+                continue;
+            }
+            $hours = $row['submitted_at']->diffInHours($row['due_at'], false);
+            $key = match (true) {
+                $hours < 0 => 'After the deadline',
+                $hours < 24 => 'On the due day',
+                $hours < 72 => '1–3 days early',
+                $hours < 168 => '4–7 days early',
+                default => 'More than 7 days early',
+            };
+            $buckets[$key]++;
+        }
+
+        return ['labels' => array_keys($buckets), 'values' => array_values($buckets), 'total' => array_sum($buckets)];
+    }
+
+    /** People list (alphabetical) with per-person counts, narrowed by the list filters. */
+    public function people(Collection $rows, array $filters): array
+    {
+        return $this->filterRows($rows, $filters)
+            ->groupBy('user_id')
+            ->map(function (Collection $set) {
+                $first = $set->first();
+                $missing = $set->whereIn('status', ['not_submitted', 'not_yet_due']);
+
+                return [
+                    'user_id' => $first['user_id'],
+                    'name' => $first['name'],
+                    'program' => $first['program'],
+                    'required' => $set->count(),
+                    'submitted' => $set->whereIn('status', ['on_time', 'late'])->count(),
+                    'late' => $set->where('status', 'late')->values()->map(fn ($r) => $r['course'].' '.$r['label'])->all(),
+                    'missing' => $missing->values()->map(fn ($r) => $r['course'].' '.$r['label'].($r['status'] === 'not_yet_due' ? ' (not yet due)' : ''))->all(),
+                    'overdue' => $set->where('status', 'not_submitted')->count(),
+                ];
+            })
+            ->filter(fn ($p) => match ($filters['status']) {
+                'submitted' => $p['submitted'] === $p['required'],
+                'not_submitted' => $p['submitted'] < $p['required'],
+                'late' => $p['late'] !== [],
+                default => true,
+            })
+            ->sortBy(fn ($p) => mb_strtolower($p['name']), SORT_NATURAL)
+            ->values()->all();
+    }
+
+    /** Faculty's own checklist: per item group, submitted x of y and what is still missing. */
+    private function checklist(Collection $rows): array
+    {
+        $groups = [['tg', null, 'Teaching Guide (TG)'], ['lb', null, 'Lab Manual (LB)']];
+        foreach (self::TERMS as $term => $label) {
+            $groups[] = ['tos', $term, $label.' TOS'];
+            $groups[] = ['toq', $term, $label.' TOQ'];
+        }
+
+        return collect($groups)->map(function ($g) use ($rows) {
+            [$item, $term, $label] = $g;
+            $set = $rows->where('item', $item)->where('term', $term);
+
+            return [
+                'label' => $label, 'required' => $set->count(),
+                'submitted' => $set->whereIn('status', ['on_time', 'late'])->count(),
+                'due_at' => $set->first()['due_at'] ?? null,
+                'missing' => $set->whereIn('status', ['not_submitted', 'not_yet_due'])->pluck('course')->values()->all(),
+                'late' => $set->where('status', 'late')->pluck('course')->values()->all(),
+            ];
+        })->filter(fn ($g) => $g['required'] > 0)->values()->all();
+    }
+
+    /** Headline numbers with change vs the previous semester. */
+    private function headline(Collection $rows, Collection $previousRows, ?array $previous, array $requests): array
+    {
+        $now = $this->totals($rows);
+        $before = $this->totals($previousRows);
+
+        return [
+            'rate' => $now['rate'],
+            'rateChange' => $now['rate'] !== null && $before['rate'] !== null ? round($now['rate'] - $before['rate'], 1) : null,
+            'previousLabel' => $previous ? $previous['semester'].' Sem '.$previous['school_year'].'–'.($previous['school_year'] + 1) : null,
+            'overdue' => $now['not_submitted'],
+            'late' => $now['late'],
+            'faculty' => $now['faculty'],
+            'requestsOpen' => $requests['open'],
+        ];
+    }
+
+    /** @return ?array{school_year: int, school_year_id: ?int, semester: string} */
+    private function previousTerm(int $startYear, string $semester): ?array
+    {
+        [$year, $sem] = $semester === '2nd' ? [$startYear, '1st'] : [$startYear - 1, '2nd'];
+        $id = SchoolYear::where('start_year', $year)->value('id');
+
+        return $id ? ['school_year' => $year, 'school_year_id' => $id, 'semester' => $sem] : null;
+    }
+
+    /** Document requests ("other categories") for the school year, by category and status, scoped to the viewer. */
+    public function requests(User $viewer, array $filters): array
+    {
+        $start = Carbon::create($filters['school_year'], 6, 1)->startOfDay();
+        $end = $start->copy()->addYear();
+        $programs = $filters['program'] ? [$filters['program']] : CourseCatalog::programsForUser($viewer);
+
+        $rows = DocumentRequestRecipient::query()
+            ->whereHas('request', fn ($q) => $q->where(fn ($w) => $w
+                ->where('school_year_id', $filters['school_year_id'] ?? 0)
+                ->orWhere(fn ($x) => $x->whereNull('school_year_id')->whereBetween('created_at', [$start, $end]))))
+            ->when($viewer->isFaculty(), fn ($q) => $q->where('user_id', $viewer->id))
+            ->when(!$viewer->isFaculty() && $programs !== null, fn ($q) => $q->whereHas('recipient.employee', fn ($e) => $e->whereIn('program', $programs)))
+            ->with(['request.destinationFolder.managedCategory'])
+            ->get();
+
+        $statuses = ['pending' => 'Pending', 'submitted' => 'Submitted', 'changes_requested' => 'Changes requested', 'approved' => 'Approved', 'exempt' => 'Exempt', 'overdue' => 'Overdue'];
+        $now = now();
+        $categories = [];
+        $submitHours = [];
+        foreach ($rows as $row) {
+            $request = $row->request;
+            if (!$request) {
+                continue;
+            }
+            $category = match ($request->request_category) {
+                'teaching_guide' => 'Teaching Guide',
+                'exam_questionnaire' => 'Exam Questionnaire',
+                default => $request->destinationFolder?->managedCategory?->category_name ?? 'General',
+            };
+            $status = in_array($row->status, ['pending', 'changes_requested'], true) && $request->status === 'open' && $request->due_at?->lt($now)
+                ? 'overdue' : (array_key_exists($row->status, $statuses) ? $row->status : 'pending');
+            $categories[$category] ??= array_fill_keys(array_keys($statuses), 0);
+            $categories[$category][$status]++;
+            if ($row->submitted_at) {
+                $submitHours[] = max(0, $row->created_at->diffInHours($row->submitted_at));
+            }
+        }
+        ksort($categories, SORT_NATURAL | SORT_FLAG_CASE);
+        $done = $rows->whereIn('status', ['submitted', 'approved'])->count();
+
+        return [
+            'statuses' => $statuses,
+            'categories' => $categories,
+            'sent' => $rows->count(),
+            'submitted' => $done,
+            'approved' => $rows->where('status', 'approved')->count(),
+            'open' => $rows->whereIn('status', ['pending', 'changes_requested'])->filter(fn ($r) => $r->request?->status === 'open')->count(),
+            'avgSubmitHours' => $submitHours ? round(array_sum($submitHours) / count($submitHours), 1) : null,
+        ];
+    }
+
+    /** Review speed for TG/EQ files of the term in scope: first reviewer view, open notes, files revised. */
+    private function reviewSpeed(User $viewer, array $filters): ?array
+    {
+        if (!Schema::hasTable('submission_views') || !$filters['school_year_id']) {
+            return null;
+        }
+        $programs = $filters['program'] ? [$filters['program']] : CourseCatalog::programsForUser($viewer);
+        $scope = fn ($q) => $q->where('school_year_id', $filters['school_year_id'])->where('semester', $filters['semester']);
+        $inPrograms = fn (string $ownerColumn) => fn ($q) => $programs === null ? $q
+            : $q->whereIn($ownerColumn, User::whereHas('employee', fn ($e) => $e->whereIn('program', $programs))->select('id'));
+
+        $sets = [
+            TeachingGuide::REVIEW_TYPE => TeachingGuide::query()->tap($scope)->tap($inPrograms('user_id'))->with('document')->get(['id', 'user_id', 'document_id', 'created_at']),
+            ExamQuestionnaire::REVIEW_TYPE => ExamQuestionnaire::query()->tap($scope)->tap($inPrograms('submitted_by'))->with('document')->get(['id', 'submitted_by', 'document_id', 'created_at']),
+        ];
+        $hours = [];
+        $openNotes = 0;
+        $revised = 0;
+        $files = 0;
+        foreach ($sets as $type => $items) {
+            if ($items->isEmpty()) {
+                continue;
+            }
+            $files += $items->count();
+            $revised += $items->filter(fn ($i) => (int) ($i->document?->version ?? 1) > 1)->count();
+            $views = SubmissionView::where('submission_type', $type)->whereIn('submission_id', $items->pluck('id'))
+                ->get(['submission_id', 'user_id', 'viewed_at'])->groupBy('submission_id');
+            foreach ($items as $item) {
+                $owner = (int) ($item->user_id ?? $item->submitted_by);
+                $firstView = $views->get($item->id, collect())->where('user_id', '!=', $owner)->min('viewed_at');
+                if ($firstView) {
+                    $hours[] = max(0, $item->created_at->diffInHours(Carbon::parse($firstView)));
+                }
+            }
+            $openNotes += SubmissionComment::where('submission_type', $type)->whereIn('submission_id', $items->pluck('id'))->whereNull('addressed_at')->count();
+        }
+
+        return [
+            'files' => $files,
+            'reviewed' => count($hours),
+            'avgFirstReviewHours' => $hours ? round(array_sum($hours) / count($hours), 1) : null,
+            'openNotes' => $openNotes,
+            'revised' => $revised,
+        ];
+    }
+}

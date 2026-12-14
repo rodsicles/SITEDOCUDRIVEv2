@@ -36,8 +36,10 @@ class AnalyticsController extends Controller
         $submissionData = $this->submissionAnalytics->getAnalytics($user, $filterInput);
         $engagementData = $this->engagementAnalytics->getEngagement($user, $filterInput);
 
+        $compliance = app(\App\Services\ComplianceAnalyticsService::class);
         $data = array_merge($submissionData, $engagementData, [
             'analyticsRoute' => $this->routeNameFor($user),
+            'compliance' => $compliance->report($user, $compliance->filters($user, $request->query())),
         ]);
 
         if ($user->isDeanOrSecretary()) {

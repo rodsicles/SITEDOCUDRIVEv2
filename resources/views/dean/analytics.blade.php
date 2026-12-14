@@ -18,6 +18,8 @@
 @endphp
 
 <div class="analytics-page">
+    @include('partials.compliance-analytics')
+
     @if(auth()->user()->isDean())
     <section class="analytics-section content-card" aria-labelledby="monthly-history-heading">
         <div class="card-header flex flex-wrap items-center justify-between gap-3">

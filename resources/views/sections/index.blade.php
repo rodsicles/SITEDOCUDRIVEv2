@@ -21,7 +21,7 @@
     </form>
 </div>
 <div class="content-card">
-    <div class="card-header"><h2 class="card-title">Sections</h2></div>
+    <div class="card-header"><h2 class="card-title">Sections @include('partials.ui.help', ['key' => 'sections'])</h2></div>
     <form method="GET" class="p-4 flex gap-3 flex-wrap items-end">
         <input type="hidden" name="view" value="sections">
         <div><label class="form-label" for="sections-search">Search</label><input id="sections-search" class="form-control" name="search" value="{{ $filters['search'] ?? '' }}" placeholder="Search section name"></div>

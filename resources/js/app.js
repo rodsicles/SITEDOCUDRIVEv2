@@ -143,10 +143,10 @@ if (document.querySelector('[data-compliance-chart]')) {
     });
 }
 
-// "?" chart descriptions (Analytics)
-if (document.querySelector('[data-chart-help]')) {
-    import('./chart-help.js').catch(err => {
-        console.error('Failed to load chart help:', err);
+// "?" help bubbles (any page; partials/ui/help.blade.php)
+if (document.querySelector('[data-help]')) {
+    import('./help-tip.js').catch(err => {
+        console.error('Failed to load help bubbles:', err);
     });
 }
 

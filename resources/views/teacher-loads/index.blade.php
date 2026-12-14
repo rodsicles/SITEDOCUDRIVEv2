@@ -21,7 +21,7 @@
          data-preview="{{ route('teacher-loads.preview') }}"
          data-signatories='@json($signatoryDefaults ?? [])'>
     <header class="tl-toolbar">
-        <div><h2>Teaching loads</h2><p>One record per faculty or program coordinator, school year, and semester.</p></div>
+        <div><h2>Teaching loads @include('partials.ui.help', ['key' => $manager ? 'loads' : 'loadsFaculty'])</h2><p>One record per faculty or program coordinator, school year, and semester.</p></div>
         @if($manager)
             <div class="flex gap-2 flex-wrap">
             @if(($filters['view'] ?? '') === 'drafts')<a class="btn btn-secondary" href="{{ route('teacher-loads.index', \Illuminate\Support\Arr::except($filters, ['view'])) }}">All loads</a>@endif

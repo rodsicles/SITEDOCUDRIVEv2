@@ -7,7 +7,7 @@
     <div class="card-header recycle-bin-card__header">
         <div>
             <h3 class="card-title">
-                <i class="fas fa-trash-restore mr-2 text-[#028a0f]"></i>Deleted Files
+                <i class="fas fa-trash-restore mr-2 text-[#028a0f]"></i>Deleted Files @include('partials.ui.help', ['key' => 'recycleBin'])
             </h3>
             <p class="recycle-bin-card__subtitle">
                 Files removed from Documents are kept here. Restore returns them to their original folder when it still exists;

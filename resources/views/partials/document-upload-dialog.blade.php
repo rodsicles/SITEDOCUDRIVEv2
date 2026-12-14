@@ -1,7 +1,7 @@
 <div id="documentUploadDialog" class="modal-overlay destination-picker-modal" hidden role="dialog" aria-modal="true" aria-labelledby="documentUploadTitle">
     <div class="modal-card destination-picker-card document-upload-card">
         <div class="modal-header destination-picker-header">
-            <div><h2 id="documentUploadTitle" class="modal-title">{{ isset($archiveYear) ? 'Add files to '.$archiveYear->name : 'Upload Document' }}</h2><p id="documentUploadStep">Choose a destination</p></div>
+            <div><h2 id="documentUploadTitle" class="modal-title">{{ isset($archiveYear) ? 'Add files to '.$archiveYear->name : 'Upload Document' }} @include('partials.ui.help', ['key' => 'upload'])</h2><p id="documentUploadStep">Choose a destination</p></div>
             <button type="button" class="modal-close" data-upload-close aria-label="Close upload"><i class="fas fa-times" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body destination-picker-body">

@@ -177,7 +177,7 @@
         </div>
 
         <div>
-            <h4>Monthly submission trend @include('partials.ui.chart-help', ['key' => 'monthly'])</h4>
+            <h4>Monthly submission trend @include('partials.ui.help', ['key' => 'monthly'])</h4>
             @if($monthlyTrend->isNotEmpty())
                 <div role="img" aria-label="Monthly submission trend">
                     @foreach($monthlyTrend as $point)
@@ -200,7 +200,7 @@
 
     @if(auth()->user()->isFaculty() && $monthlyTrend->isNotEmpty())
     <div class="p-4 pt-0 border-t border-gray-200 dark:border-gray-700">
-        <h4>Submission overview @include('partials.ui.chart-help', ['key' => 'overview'])</h4>
+        <h4>Submission overview @include('partials.ui.help', ['key' => 'overview'])</h4>
         <div class="submission-overview-chart" role="img" aria-label="Monthly submission bar chart">
             @foreach($monthlyTrend as $point)
             <div class="submission-overview-chart__bar-col">

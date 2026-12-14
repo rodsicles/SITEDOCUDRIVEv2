@@ -357,6 +357,7 @@
                     <i class="fas {{ $currentFolder->is_private ? 'fa-lock-open' : 'fa-lock' }} mr-1"></i>
                     {{ $currentFolder->is_private ? 'Make Public' : 'Make Private' }}
                 </button>
+                @include('partials.ui.help', ['key' => 'privateFolder'])
                 @endif
                 <button type="button"
                         class="btn btn-sm bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300"

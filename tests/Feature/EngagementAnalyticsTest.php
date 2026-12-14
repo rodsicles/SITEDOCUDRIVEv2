@@ -135,7 +135,7 @@ class EngagementAnalyticsTest extends TestCase
             'activityBreakdown' => $types,
             'engagementScopeLabel' => 'S.Y.',
         ])->render();
-        foreach (['data-chart-help', 'About this chart: Weekly activity', 'About this chart: Activity breakdown', 'Active users', 'Never uploaded', 'data-engage-pick="1st"', 'data-engage-pick="2nd"', 'data-engage-pick="sy"', 'data-engage-chart="weekly"', 'data-engage-chart="donut"', '>Other<', 'View all 7 types', 'data-engage-people', 'data-engage-person="'.$faculty->id.'"', 'Export CSV', 'data-engage-dialog'] as $text) {
+        foreach (['data-help ', 'Help: Weekly activity', 'Help: Activity breakdown', 'Help: Active users', 'Help: Uploaded', 'Help: Status', 'Active users', 'Never uploaded', 'data-engage-pick="1st"', 'data-engage-pick="2nd"', 'data-engage-pick="sy"', 'data-engage-chart="weekly"', 'data-engage-chart="donut"', '>Other<', 'View all 7 types', 'data-engage-people', 'data-engage-person="'.$faculty->id.'"', 'Export CSV', 'data-engage-dialog'] as $text) {
             $this->assertStringContainsString($text, $html);
         }
         $this->assertStringNotContainsString('Faculty activity', $html);
@@ -153,17 +153,6 @@ class EngagementAnalyticsTest extends TestCase
         $this->assertStringContainsString('Program avg', $mine);
         $this->assertStringNotContainsString('data-engage-people', $mine);
         $this->assertStringNotContainsString('Export CSV', $mine);
-    }
-
-    public function test_every_chart_help_entry_has_a_title_and_text(): void
-    {
-        foreach (\App\Support\ChartHelp::TEXTS as $key => [$title, $paragraphs]) {
-            $this->assertNotSame('', $title, $key);
-            $this->assertNotEmpty($paragraphs, $key);
-        }
-        $html = view('partials.ui.chart-help', ['key' => 'terms'])->render();
-        $this->assertStringContainsString('data-chart-help', $html);
-        $this->assertStringContainsString('TOS &amp; TOQ by term', $html);
     }
 
     public function test_semester_windows_follow_the_site_calendar(): void

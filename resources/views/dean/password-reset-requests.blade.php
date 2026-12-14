@@ -58,7 +58,7 @@
 
 <div class="content-card">
     <div class="card-header">
-        <h3 class="card-title">Requests</h3>
+        <h3 class="card-title">Requests @include('partials.ui.help', ['key' => 'resetRequests'])</h3>
         <div class="flex items-center gap-2">
             <a href="{{ route('password-reset-requests.index', ['tab' => 'pending']) }}"
                class="btn btn-sm {{ $tab === 'pending' ? 'btn-primary' : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300' }}">

@@ -20,6 +20,9 @@
             <h3 class="card-title">
                 <i class="fas fa-history mr-2 text-[#028a0f] dark:text-[#02b815]"></i>
                 Activity Log
+                @if(auth()->user()->hasOversightAccess() && (($logReset ?? null) || auth()->user()->isDean()))
+                    @include('partials.ui.help', ['key' => 'activityLog'])
+                @endif
                 <span class="badge badge-info ml-2">{{ number_format($logs->total()) }} records</span>
             </h3>
             @if(auth()->user()->hasOversightAccess())

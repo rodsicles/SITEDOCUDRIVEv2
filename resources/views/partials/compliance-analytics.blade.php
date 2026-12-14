@@ -114,7 +114,7 @@
     @endphp
     <aside class="compliance-names" data-compliance-names aria-labelledby="compliance-names-heading">
         <div class="compliance-names__head">
-            <h4 id="compliance-names-heading">Who submitted · S.Y. {{ $f['school_year'] }}–{{ $f['school_year'] + 1 }}</h4>
+            <h4 id="compliance-names-heading">Who submitted · S.Y. {{ $f['school_year'] }}–{{ $f['school_year'] + 1 }} @include('partials.ui.help', ['key' => 'whoSubmitted'])</h4>
             <a href="#compliance-list" class="compliance-names__all" data-names-full>See full list</a>
         </div>
         <div class="compliance-names__switch" role="group" aria-label="Semester">
@@ -172,10 +172,6 @@
             </div>
             @endforeach
         @endforeach
-        <details class="compliance-note compliance-note--fold">
-            <summary>A–Z, not a ranking · click a name to see each subject</summary>
-            Without a finalized Teacher's Load, the profile's assigned courses are checked (“using assigned courses”); with none, any upload counts (“no load on file”). “Near due date” = due within {{ \App\Services\ComplianceAnalyticsService::NEAR_DUE_DAYS }} days with files still missing.
-        </details>
         @php
             $personData = [];
             foreach ($names['semesters'] as $sem => $bySection) {
@@ -252,7 +248,7 @@
     <div class="compliance-charts">
         @foreach($statusCharts as $chart)
         <figure class="compliance-chart {{ $chart['wide'] ? 'compliance-chart--wide' : '' }}">
-            <figcaption>{{ $chart['title'] }} @include('partials.ui.chart-help', ['key' => $chart['help']])</figcaption>
+            <figcaption>{{ $chart['title'] }} @include('partials.ui.help', ['key' => $chart['help']])</figcaption>
             <div class="compliance-chart__canvas"><canvas id="{{ $chart['id'] }}" data-compliance-chart="status" data-chart="{{ json_encode($chart['payload']) }}" data-link="{{ $chartLink }}" role="img" aria-label="{{ $chart['title'] }}: stacked counts by status"></canvas></div>
             <details class="compliance-chart__table">
                 <summary>View as table</summary>
@@ -269,7 +265,7 @@
         @endforeach
 
         <figure class="compliance-chart">
-            <figcaption>Overall status @include('partials.ui.chart-help', ['key' => 'overall'])</figcaption>
+            <figcaption>Overall status @include('partials.ui.help', ['key' => 'overall'])</figcaption>
             <div class="compliance-chart__canvas"><canvas id="complianceOverall" data-compliance-chart="donut" data-chart="{{ json_encode($overallPayload) }}" role="img" aria-label="Overall status of required files"></canvas></div>
             <details class="compliance-chart__table">
                 <summary>View as table</summary>
@@ -281,7 +277,7 @@
 
         @if(!$isFaculty && count($c['byProgram']) > 0)
         <figure class="compliance-chart compliance-chart--wide">
-            <figcaption>Program comparison @include('partials.ui.chart-help', ['key' => 'program']) <span class="compliance-chart__sub">Share of required files · dashed line = {{ $target }}% target</span></figcaption>
+            <figcaption>Program comparison @include('partials.ui.help', ['key' => 'program']) <span class="compliance-chart__sub">Share of required files · dashed line = {{ $target }}% target</span></figcaption>
             <div class="compliance-chart__canvas" style="height: {{ count($c['byProgram']) * 44 + 72 }}px"><canvas id="complianceProgram" data-compliance-chart="program" data-chart="{{ json_encode($programPayload) }}" role="img" aria-label="Per program, share of required files on time, late, not yet due and missing, with the {{ $target }} percent target"></canvas></div>
             <details class="compliance-chart__table">
                 <summary>View as table</summary>
@@ -293,7 +289,7 @@
         @endif
 
         <figure class="compliance-chart">
-            <figcaption>This year vs last year @include('partials.ui.chart-help', ['key' => 'year']) <span class="compliance-chart__sub">Completion % per section, {{ $f['semester'] }} Semester</span></figcaption>
+            <figcaption>This year vs last year @include('partials.ui.help', ['key' => 'year']) <span class="compliance-chart__sub">Completion % per section, {{ $f['semester'] }} Semester</span></figcaption>
             @if(array_filter($trendPayload['current'], fn ($v) => $v !== null) !== [])
             <div class="compliance-chart__canvas compliance-chart__canvas--short"><canvas id="complianceYear" data-compliance-chart="year" data-chart="{{ json_encode($trendPayload + ['currentLabel' => 'S.Y. '.$f['school_year'].'–'.($f['school_year'] + 1)]) }}" role="img" aria-label="Completion percent for Prelims, Midterms, Finals and TG and LB, this school year against last school year"></canvas></div>
             <details class="compliance-chart__table">
@@ -310,7 +306,7 @@
 
         @if(!$isFaculty)
         <figure class="compliance-chart">
-            <figcaption>Progress this semester @include('partials.ui.chart-help', ['key' => 'progress']) <span class="compliance-chart__sub">Completion % at the end of each day</span></figcaption>
+            <figcaption>Progress this semester @include('partials.ui.help', ['key' => 'progress']) <span class="compliance-chart__sub">Completion % at the end of each day</span></figcaption>
             @if(count($progressPayload['values']) >= 2)
             <div class="compliance-chart__canvas compliance-chart__canvas--short"><canvas id="complianceProgress" data-compliance-chart="progress" data-chart="{{ json_encode($progressPayload) }}" role="img" aria-label="Daily completion percent this semester"></canvas></div>
             <details class="compliance-chart__table">
@@ -324,7 +320,7 @@
         @endif
 
         <figure class="compliance-chart">
-            <figcaption>When files arrive @include('partials.ui.chart-help', ['key' => 'timing']) <span class="compliance-chart__sub">% of submitted files, by days before or after the deadline</span></figcaption>
+            <figcaption>When files arrive @include('partials.ui.help', ['key' => 'timing']) <span class="compliance-chart__sub">% of submitted files, by days before or after the deadline</span></figcaption>
             @if($c['timing']['total'] > 0)
             <div class="compliance-chart__canvas compliance-chart__canvas--short"><canvas id="complianceTiming" data-compliance-chart="timing" data-chart="{{ json_encode($timingPayload) }}" role="img" aria-label="Share of submitted files by how early or late they arrived"></canvas></div>
             <details class="compliance-chart__table">
@@ -339,7 +335,7 @@
         </figure>
 
         <figure class="compliance-chart">
-            <figcaption>How long overdue @include('partials.ui.chart-help', ['key' => 'aging']) <span class="compliance-chart__sub">% of missing files, by days past the deadline</span></figcaption>
+            <figcaption>How long overdue @include('partials.ui.help', ['key' => 'aging']) <span class="compliance-chart__sub">% of missing files, by days past the deadline</span></figcaption>
             @if($c['aging']['total'] > 0)
             <div class="compliance-chart__canvas compliance-chart__canvas--short"><canvas id="complianceAging" data-compliance-chart="aging" data-chart="{{ json_encode($agingPayload) }}" role="img" aria-label="Share of overdue files by days past the deadline"></canvas></div>
             <details class="compliance-chart__table">
@@ -355,7 +351,7 @@
 
         @if($heat['rows'] !== [])
         <figure class="compliance-chart compliance-chart--wide">
-            <figcaption>Completion by subject @include('partials.ui.chart-help', ['key' => 'heatmap']) <span class="compliance-chart__sub">% of required files submitted · darker = more complete</span></figcaption>
+            <figcaption>Completion by subject @include('partials.ui.help', ['key' => 'heatmap']) <span class="compliance-chart__sub">% of required files submitted · darker = more complete</span></figcaption>
             <div class="compliance-heat__wrap">
             <table class="compliance-heat">
                 <thead>
@@ -399,7 +395,7 @@
         </div>
         @if($requests['categories'] !== [])
         <figure class="compliance-chart compliance-chart--wide">
-            <figcaption>Recipients by category and status @include('partials.ui.chart-help', ['key' => 'requests'])</figcaption>
+            <figcaption>Recipients by category and status @include('partials.ui.help', ['key' => 'requests'])</figcaption>
             <div class="compliance-chart__canvas"><canvas id="complianceRequests" data-compliance-chart="requests" data-chart="{{ json_encode($requestPayload) }}" role="img" aria-label="Document request recipients by category and status"></canvas></div>
             <details class="compliance-chart__table">
                 <summary>View as table</summary>

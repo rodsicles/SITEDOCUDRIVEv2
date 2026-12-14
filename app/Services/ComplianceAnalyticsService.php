@@ -31,7 +31,13 @@ use Illuminate\Support\Facades\Schema;
 class ComplianceAnalyticsService
 {
     /** Bump when the report shape changes so cached reports from an older deploy are not reused. */
-    public const CACHE_VERSION = 4;
+    public const CACHE_VERSION = 5;
+
+    /** Program completion target (%) drawn on the program comparison chart. */
+    public const TARGET_RATE = 90;
+
+    /** Snapshot sections: whole term plus each names-panel section. */
+    public const SNAPSHOT_SECTIONS = ['all', 'prelims', 'midterms', 'finals', 'guides'];
 
     /** Missing files due within this many days are flagged "Near due date". */
     public const NEAR_DUE_DAYS = 3;
@@ -86,6 +92,8 @@ class ComplianceAnalyticsService
             $previous = $this->previousTerm($filters['school_year'], $filters['semester']);
             $previousRows = $previous ? $this->rows($viewer, $previous['school_year_id'], $previous['semester'], $filters['program']) : collect();
             $requests = $this->requests($viewer, $filters);
+            $lastYearId = SchoolYear::where('start_year', $filters['school_year'] - 1)->value('id');
+            $lastYearRows = $lastYearId ? $this->rows($viewer, $lastYearId, $filters['semester'], $filters['program']) : collect();
 
             return [
                 'filters' => $filters,
@@ -97,6 +105,10 @@ class ComplianceAnalyticsService
                 'byGuide' => $this->byItem($rows, false),
                 'byProgram' => $viewer->isFaculty() ? [] : $this->byProgram($rows),
                 'timing' => $this->timing($rows),
+                'aging' => $this->aging($rows),
+                'heatmap' => $this->heatmap($rows),
+                'yearTrend' => $this->yearTrend($rows, $lastYearRows, $lastYearId ? ($filters['school_year'] - 1) : null),
+                'progress' => $viewer->isFaculty() ? null : $this->progress($viewer, $filters),
                 'people' => $viewer->isFaculty() ? [] : $this->people($rows, $filters),
                 'checklist' => $viewer->isFaculty() ? $this->checklist($rows) : [],
                 'requests' => $requests,
@@ -388,16 +400,27 @@ class ComplianceAnalyticsService
      */
     public function rows(User $viewer, ?int $schoolYearId, string $semester, ?string $program): Collection
     {
+        $programs = $program ? [$program] : CourseCatalog::programsForUser($viewer);
+        $employeeId = $viewer->isFaculty() ? (int) ($viewer->employee?->employee_id ?? 0) : null;
+
+        return $this->loadRows($schoolYearId, $semester, $programs, $employeeId);
+    }
+
+    /**
+     * Rows for finalized loads in the given programs (null = all) and, for Faculty, one employee.
+     * @param  list<string>|null  $programs
+     */
+    private function loadRows(?int $schoolYearId, string $semester, ?array $programs, ?int $employeeId): Collection
+    {
         $year = $schoolYearId ? SchoolYear::find($schoolYearId) : null;
         if (!$year) {
             return collect();
         }
 
-        $programs = $program ? [$program] : CourseCatalog::programsForUser($viewer);
         $loads = TeacherLoad::query()
             ->where('school_year_id', $year->id)->where('semester', $semester)->where('status', 'finalized')
             ->when($programs !== null, fn ($q) => $q->whereIn('program', $programs))
-            ->when($viewer->isFaculty(), fn ($q) => $q->where('employee_id', $viewer->employee?->employee_id ?? 0))
+            ->when($employeeId !== null, fn ($q) => $q->where('employee_id', $employeeId))
             ->with(['items.course', 'employee.user'])
             ->get();
 
@@ -568,10 +591,16 @@ class ComplianceAnalyticsService
         $required = $rows->count();
         $submitted = $counts['on_time'] + $counts['late'];
 
+        $pct = fn (int $part, int $whole) => $whole ? round($part * 100 / $whole, 1) : null;
+
         return $counts + [
             'required' => $required,
             'submitted' => $submitted,
-            'rate' => $required ? round($submitted * 100 / $required, 1) : null,
+            'rate' => $pct($submitted, $required),
+            // On-time and late are shares of what was submitted; missing is overdue and not in, of everything required.
+            'onTimeRate' => $pct($counts['on_time'], $submitted),
+            'lateRate' => $pct($counts['late'], $submitted),
+            'missingRate' => $pct($counts['not_submitted'], $required),
             'faculty' => $rows->pluck('user_id')->unique()->count(),
         ];
     }
@@ -597,39 +626,195 @@ class ComplianceAnalyticsService
         ] + collect(self::STATUSES)->map(fn ($l, $s) => $g['rows']->where('status', $s)->count())->all())->all();
     }
 
-    /** Completion % per program, catalog order (never sorted by result). */
+    /** Per program, catalog order (never sorted by result): status split as % of required, completion and gap to TARGET_RATE. */
     private function byProgram(Collection $rows): array
     {
         return collect(\App\Models\Program::codes())
             ->map(function ($code) use ($rows) {
                 $set = $rows->where('program', $code);
-                $done = $set->whereIn('status', ['on_time', 'late'])->count();
+                $required = $set->count();
+                $counts = collect(self::STATUSES)->map(fn ($l, $s) => $set->where('status', $s)->count())->all();
+                $done = $counts['on_time'] + $counts['late'];
+                $rate = $required ? round($done * 100 / $required, 1) : null;
 
-                return ['program' => $code, 'required' => $set->count(), 'submitted' => $done, 'rate' => $set->count() ? round($done * 100 / $set->count(), 1) : null];
+                return [
+                    'program' => $code, 'required' => $required, 'submitted' => $done, 'rate' => $rate,
+                    'gap' => $rate === null ? null : round($rate - self::TARGET_RATE, 1),
+                    'counts' => $counts,
+                    'shares' => collect($counts)->map(fn ($n) => $required ? round($n * 100 / $required, 1) : 0)->all(),
+                ];
             })
             ->filter(fn ($p) => $p['required'] > 0)->values()->all();
+    }
+
+    /**
+     * Completion % per course × file (TG, LB, then TOS/TOQ per term), courses in code order.
+     * A cell is null when the course has no such requirement; "notDue" when nothing is due or in yet.
+     */
+    private function heatmap(Collection $rows): array
+    {
+        $columns = ['tg|' => 'TG', 'lb|' => 'LB'];
+        foreach (self::TERMS as $term => $label) {
+            $columns["tos|{$term}"] = 'TOS';
+            $columns["toq|{$term}"] = 'TOQ';
+        }
+
+        $courses = $rows->groupBy('course')->sortKeys(SORT_NATURAL)->map(function (Collection $set, $course) use ($columns) {
+            $cells = [];
+            foreach (array_keys($columns) as $key) {
+                [$item, $term] = explode('|', $key);
+                $cell = $set->where('item', $item)->filter(fn ($r) => (string) $r['term'] === $term);
+                if ($cell->isEmpty()) {
+                    $cells[$key] = null;
+                    continue;
+                }
+                $required = $cell->count();
+                $done = $cell->whereIn('status', ['on_time', 'late'])->count();
+                $cells[$key] = [
+                    'required' => $required,
+                    'submitted' => $done,
+                    'rate' => (int) round($done * 100 / $required),
+                    'notDue' => $done === 0 && $cell->where('status', 'not_yet_due')->count() === $required,
+                ];
+            }
+
+            return ['course' => (string) $course, 'title' => (string) ($set->first()['course_title'] ?? ''), 'cells' => $cells];
+        });
+
+        return [
+            'columns' => $columns,
+            'groups' => ['Guides' => 2] + collect(self::TERMS)->mapWithKeys(fn ($label) => [$label => 2])->all(),
+            'rows' => $courses->values()->all(),
+        ];
+    }
+
+    /** Overdue files (deadline passed, nothing in) by how long they have been overdue. */
+    private function aging(Collection $rows): array
+    {
+        $buckets = ['Up to 3 days' => 0, '4–7 days' => 0, '8–14 days' => 0, '15+ days' => 0];
+        $now = now();
+        foreach ($rows->where('status', 'not_submitted') as $row) {
+            if (!$row['due_at']) {
+                continue;
+            }
+            $days = (int) floor($row['due_at']->diffInHours($now) / 24);
+            $key = match (true) {
+                $days <= 3 => 'Up to 3 days',
+                $days <= 7 => '4–7 days',
+                $days <= 14 => '8–14 days',
+                default => '15+ days',
+            };
+            $buckets[$key]++;
+        }
+        $total = array_sum($buckets);
+
+        return [
+            'labels' => array_keys($buckets),
+            'values' => array_values($buckets),
+            'shares' => array_map(fn ($n) => $total ? round($n * 100 / $total, 1) : 0, array_values($buckets)),
+            'total' => $total,
+            'noDeadline' => $rows->where('status', 'not_submitted')->whereNull('due_at')->count(),
+        ];
+    }
+
+    /** Completion % per section this school year vs the same semester last school year. */
+    private function yearTrend(Collection $rows, Collection $lastYearRows, ?int $lastYear): array
+    {
+        $rate = function (Collection $set): ?float {
+            $required = $set->count();
+
+            return $required ? round($set->whereIn('status', ['on_time', 'late'])->count() * 100 / $required, 1) : null;
+        };
+        $section = fn (Collection $set, string $key) => $key === 'guides' ? $set->whereNull('term') : $set->where('term', $key);
+        $keys = array_keys(self::NAME_SECTIONS);
+
+        return [
+            'labels' => array_values(self::NAME_SECTIONS),
+            'current' => array_map(fn ($k) => $rate($section($rows, $k)), $keys),
+            'previous' => $lastYearRows->isEmpty() ? null : array_map(fn ($k) => $rate($section($lastYearRows, $k)), $keys),
+            'previousLabel' => $lastYear ? 'S.Y. '.$lastYear.'–'.($lastYear + 1) : null,
+        ];
+    }
+
+    /** Daily completion % this term from compliance_snapshots, summed over the programs in scope. */
+    private function progress(User $viewer, array $filters): array
+    {
+        if (!$filters['school_year_id'] || !Schema::hasTable('compliance_snapshots')) {
+            return ['labels' => [], 'values' => []];
+        }
+        $programs = $filters['program'] ? [$filters['program']] : CourseCatalog::programsForUser($viewer);
+        $days = \App\Models\ComplianceSnapshot::query()
+            ->where('school_year_id', $filters['school_year_id'])->where('semester', $filters['semester'])->where('section', 'all')
+            ->when($programs !== null, fn ($q) => $q->whereIn('program', $programs))
+            ->selectRaw('snapshot_date, SUM(required) as required, SUM(on_time) + SUM(late) as submitted')
+            ->groupBy('snapshot_date')->orderBy('snapshot_date')
+            ->get();
+
+        return [
+            'labels' => $days->map(fn ($d) => Carbon::parse($d->snapshot_date)->format('M j'))->all(),
+            'values' => $days->map(fn ($d) => $d->required ? round($d->submitted * 100 / $d->required, 1) : null)->all(),
+        ];
+    }
+
+    /** Save today's counts per program × section for both semesters of the active school year. Returns rows written. */
+    public function takeSnapshot(): int
+    {
+        $year = SchoolYear::active();
+        if (!$year || !Schema::hasTable('compliance_snapshots')) {
+            return 0;
+        }
+        $today = now()->toDateString();
+        $records = [];
+        foreach (['1st', '2nd'] as $semester) {
+            $rows = $this->loadRows($year->id, $semester, null, null);
+            foreach ($rows->groupBy('program') as $program => $set) {
+                foreach (self::SNAPSHOT_SECTIONS as $section) {
+                    $part = match ($section) {
+                        'all' => $set,
+                        'guides' => $set->whereNull('term'),
+                        default => $set->where('term', $section),
+                    };
+                    $records[] = ['snapshot_date' => $today, 'school_year_id' => $year->id, 'semester' => $semester, 'program' => (string) $program, 'section' => $section, 'required' => $part->count()]
+                        + collect(self::STATUSES)->map(fn ($l, $s) => $part->where('status', $s)->count())->all();
+                }
+            }
+        }
+        // Re-running on the same day overwrites that day's counts.
+        foreach (array_chunk($records, 200) as $chunk) {
+            \App\Models\ComplianceSnapshot::upsert($chunk, ['snapshot_date', 'school_year_id', 'semester', 'program', 'section'], ['required', 'on_time', 'late', 'not_submitted', 'not_yet_due', 'updated_at']);
+        }
+
+        return count($records);
     }
 
     /** When files arrive relative to their deadline (only items that have one). */
     private function timing(Collection $rows): array
     {
-        $buckets = ['More than 7 days early' => 0, '4–7 days early' => 0, '1–3 days early' => 0, 'On the due day' => 0, 'After the deadline' => 0];
+        $buckets = ['7+ days early' => 0, '4–7 days early' => 0, '1–3 days early' => 0, 'Due day' => 0, '1–3 days late' => 0, '4+ days late' => 0];
         foreach ($rows as $row) {
             if (!$row['submitted_at'] || !$row['due_at']) {
                 continue;
             }
             $hours = $row['submitted_at']->diffInHours($row['due_at'], false);
             $key = match (true) {
-                $hours < 0 => 'After the deadline',
-                $hours < 24 => 'On the due day',
+                $hours < -72 => '4+ days late',
+                $hours < 0 => '1–3 days late',
+                $hours < 24 => 'Due day',
                 $hours < 72 => '1–3 days early',
                 $hours < 168 => '4–7 days early',
-                default => 'More than 7 days early',
+                default => '7+ days early',
             };
             $buckets[$key]++;
         }
+        $total = array_sum($buckets);
 
-        return ['labels' => array_keys($buckets), 'values' => array_values($buckets), 'total' => array_sum($buckets)];
+        return [
+            'labels' => array_keys($buckets),
+            'values' => array_values($buckets),
+            'shares' => array_map(fn ($n) => $total ? round($n * 100 / $total, 1) : 0, array_values($buckets)),
+            'late' => [false, false, false, false, true, true],
+            'total' => $total,
+        ];
     }
 
     /** People list (alphabetical) with per-person counts, narrowed by the list filters. */
@@ -691,9 +876,12 @@ class ComplianceAnalyticsService
         $now = $this->totals($rows);
         $before = $this->totals($previousRows);
 
+        $change = fn (string $key) => $now[$key] !== null && $before[$key] !== null ? round($now[$key] - $before[$key], 1) : null;
+
         return [
             'rate' => $now['rate'],
-            'rateChange' => $now['rate'] !== null && $before['rate'] !== null ? round($now['rate'] - $before['rate'], 1) : null,
+            'rateChange' => $change('rate'),
+            'changes' => ['rate' => $change('rate'), 'onTimeRate' => $change('onTimeRate'), 'lateRate' => $change('lateRate'), 'missingRate' => $change('missingRate')],
             'previousLabel' => $previous ? $previous['semester'].' Sem '.$previous['school_year'].'–'.($previous['school_year'] + 1) : null,
             'overdue' => $now['not_submitted'],
             'late' => $now['late'],

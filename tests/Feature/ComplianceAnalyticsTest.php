@@ -201,6 +201,70 @@ class ComplianceAnalyticsTest extends TestCase
         $this->assertStringContainsString('using assigned courses', $html);
     }
 
+    public function test_rates_program_comparison_heatmap_timing_aging_and_snapshots(): void
+    {
+        $year = SchoolYear::active();
+        $faculty = $this->user('faculty');
+        $course = $this->load($faculty, $year);
+        SubmissionDeadline::create(['school_year_id' => $year->id, 'semester' => '1st', 'item' => 'prelims', 'due_at' => now()->subDays(5)]);
+        $this->upload($faculty, $year, $course, 'prelims-tos');
+
+        $dean = $this->user('dean');
+        $service = app(ComplianceAnalyticsService::class);
+        $report = $service->report($dean, $service->filters($dean, ['semester' => '1st', 'school_year' => $year->start_year]));
+
+        // 7 required (TG + TOS/TOQ x 3 terms, no lab units); 1 in, late.
+        $t = $report['totals'];
+        $this->assertSame(7, $t['required']);
+        $this->assertSame(14.3, $t['rate']);
+        $this->assertSame(0.0, $t['onTimeRate']);
+        $this->assertSame(100.0, $t['lateRate']);
+        $this->assertSame(85.7, $t['missingRate']);
+        $this->assertArrayHasKey('missingRate', $report['headline']['changes']);
+
+        $program = $report['byProgram'][0];
+        $this->assertSame($faculty->employee->program, $program['program']);
+        $this->assertSame(round(14.3 - ComplianceAnalyticsService::TARGET_RATE, 1), $program['gap']);
+        $this->assertSame(14.3, $program['shares']['late']);
+        $this->assertSame(85.7, $program['shares']['not_submitted']);
+
+        $row = $report['heatmap']['rows'][0];
+        $this->assertSame(strtoupper($course->code), $row['course']);
+        $this->assertSame(100, $row['cells']['tos|prelims']['rate']);
+        $this->assertSame(0, $row['cells']['toq|prelims']['rate']);
+        $this->assertNull($row['cells']['lb|'], 'no lab units, no LB');
+
+        $timing = array_combine($report['timing']['labels'], $report['timing']['shares']);
+        $this->assertSame(100.0, $timing['4+ days late']);
+        $aging = array_combine($report['aging']['labels'], $report['aging']['values']);
+        $this->assertSame(1, $aging['4–7 days'], 'Prelims TOQ, 5 days overdue');
+        $this->assertSame(5, $report['aging']['noDeadline'], 'TG, Midterms and Finals have no deadline');
+        $this->assertSame(50.0, $report['yearTrend']['current'][0], 'Prelims: 1 of 2');
+        $this->assertSame([], $report['progress']['values']);
+
+        $this->assertGreaterThan(0, $service->takeSnapshot());
+        \App\Models\ComplianceSnapshot::query()->update(['snapshot_date' => now()->subDay()->toDateString()]);
+        $service->takeSnapshot();
+        $this->assertDatabaseHas('compliance_snapshots', ['program' => $faculty->employee->program, 'semester' => '1st', 'section' => 'all', 'required' => 7, 'late' => 1]);
+        $this->artisan('compliance:snapshot')->assertSuccessful();
+
+        Cache::flush();
+        $report = $service->report($dean, $service->filters($dean, ['semester' => '1st', 'school_year' => $year->start_year]));
+        $this->assertSame([14.3, 14.3], $report['progress']['values']);
+
+        $html = $this->section($dean, 'dean.analytics', ['semester' => '1st']);
+        foreach (['Program comparison', 'This year vs last year', 'Progress this semester', 'When files arrive', 'How long overdue', 'Completion by subject', 'data-compliance-chart="program"'] as $text) {
+            $this->assertStringContainsString($text, $html);
+        }
+
+        // Faculty: own heatmap and trend, but no program comparison or snapshot progress.
+        Cache::flush();
+        $mine = $this->section($faculty, 'faculty.analytics', ['semester' => '1st']);
+        $this->assertStringContainsString('Completion by subject', $mine);
+        $this->assertStringNotContainsString('Program comparison', $mine);
+        $this->assertStringNotContainsString('Progress this semester', $mine);
+    }
+
     public function test_section_renders_a_report_cached_before_the_names_panel_existed(): void
     {
         $dean = $this->user('dean');

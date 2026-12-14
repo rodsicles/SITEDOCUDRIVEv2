@@ -33,8 +33,32 @@
     ];
     $chartLink = $link(['term' => '__TERM__', 'item' => '__ITEM__', 'status' => '__STATUS__']);
     $overallPayload = ['labels' => array_values($statusLabels), 'keys' => array_keys($statusLabels), 'values' => array_map(fn ($k) => $t[$k], array_keys($statusLabels))];
-    $programPayload = ['labels' => array_column($c['byProgram'], 'program'), 'values' => array_column($c['byProgram'], 'rate')];
+    $programPayload = [
+        'labels' => array_column($c['byProgram'], 'program'),
+        'series' => collect($statusLabels)->map(fn ($label, $key) => ['key' => $key, 'label' => $label, 'values' => array_map(fn ($p) => $p['shares'][$key], $c['byProgram'])])->values()->all(),
+        'target' => \App\Services\ComplianceAnalyticsService::TARGET_RATE,
+    ];
     $timingPayload = $c['timing'];
+    $agingPayload = $c['aging'];
+    $trendPayload = $c['yearTrend'];
+    $progressPayload = $c['progress'];
+    $heat = $c['heatmap'];
+    $target = \App\Services\ComplianceAnalyticsService::TARGET_RATE;
+    // ▲/▼ vs the previous term; colour follows whether the change is good (late and missing should go down).
+    $delta = function (?float $change, bool $upIsGood = true) use ($h) {
+        if ($change === null) {
+            return null;
+        }
+        $good = $change == 0 ? null : (($change > 0) === $upIsGood);
+
+        return ['text' => ($change > 0 ? '▲ ' : ($change < 0 ? '▼ ' : '')).abs($change).' pts', 'class' => $good === null ? '' : ($good ? 'is-up' : 'is-down'), 'vs' => $h['previousLabel']];
+    };
+    $kpis = [
+        ['label' => 'Completion', 'value' => $t['rate'], 'hint' => number_format($t['submitted']).' of '.number_format($t['required']).' required files', 'delta' => $delta($h['changes']['rate'] ?? null)],
+        ['label' => 'On time', 'value' => $t['onTimeRate'], 'hint' => number_format($t['on_time']).' of '.number_format($t['submitted']).' submitted', 'delta' => $delta($h['changes']['onTimeRate'] ?? null)],
+        ['label' => 'Late', 'value' => $t['lateRate'], 'hint' => number_format($t['late']).' of '.number_format($t['submitted']).' submitted', 'delta' => $delta($h['changes']['lateRate'] ?? null, false)],
+        ['label' => 'Missing', 'value' => $t['missingRate'], 'hint' => number_format($t['not_submitted']).' overdue · '.number_format($t['not_yet_due']).' not yet due', 'delta' => $delta($h['changes']['missingRate'] ?? null, false)],
+    ];
     $requestPayload = [
         'labels' => array_keys($requests['categories']),
         'series' => collect($requests['statuses'])->map(fn ($label, $key) => ['key' => $key, 'label' => $label, 'values' => array_column(array_values($requests['categories']), $key)])->values()->all(),
@@ -202,40 +226,27 @@
             ])
         </div>
     @else
-    {{-- Headline numbers --}}
-    <div class="compliance-kpis">
+    {{-- Headline rates, each with the change vs the previous term --}}
+    <div class="compliance-kpis compliance-kpis--rates">
+        @foreach($kpis as $k)
         <div class="analytics-metric">
-            <div class="analytics-metric__label">Completion</div>
-            <div class="analytics-metric__value">{{ $t['rate'] }}%</div>
-            <div class="analytics-metric__hint">
-                {{ number_format($t['submitted']) }} of {{ number_format($t['required']) }} required files
-                @if($h['rateChange'] !== null)
-                    · <span class="compliance-delta {{ $h['rateChange'] >= 0 ? 'is-up' : 'is-down' }}">{{ $h['rateChange'] >= 0 ? '▲' : '▼' }} {{ abs($h['rateChange']) }} pts vs {{ $h['previousLabel'] }}</span>
-                @endif
-            </div>
+            <div class="analytics-metric__label">{{ $k['label'] }}</div>
+            <div class="analytics-metric__value">{{ $k['value'] === null ? '—' : $k['value'].'%' }}</div>
+            <div class="analytics-metric__hint">{{ $k['hint'] }}</div>
+            @if($k['delta'])<div class="compliance-delta-line"><span class="compliance-delta {{ $k['delta']['class'] }}">{{ $k['delta']['text'] }}</span> vs {{ $k['delta']['vs'] }}</div>@endif
         </div>
+        @endforeach
         <div class="analytics-metric">
-            <div class="analytics-metric__label">Not submitted</div>
-            <div class="analytics-metric__value">{{ number_format($t['not_submitted']) }}</div>
-            <div class="analytics-metric__hint">{{ number_format($t['not_yet_due']) }} more not yet due</div>
-        </div>
-        <div class="analytics-metric">
-            <div class="analytics-metric__label">Submitted late</div>
-            <div class="analytics-metric__value">{{ number_format($t['late']) }}</div>
-            <div class="analytics-metric__hint">After the Dean-set deadline</div>
-        </div>
-        <div class="analytics-metric">
+            @if($isFaculty)
             <div class="analytics-metric__label">Open document requests</div>
             <div class="analytics-metric__value">{{ number_format($requests['open']) }}</div>
             <div class="analytics-metric__hint">{{ number_format($requests['sent']) }} sent this school year</div>
-        </div>
-        @unless($isFaculty)
-        <div class="analytics-metric">
+            @else
             <div class="analytics-metric__label">Faculty with loads</div>
             <div class="analytics-metric__value">{{ number_format($t['faculty']) }}</div>
-            <div class="analytics-metric__hint">Finalized Teacher's Loads this term</div>
+            <div class="analytics-metric__hint">{{ number_format($requests['open']) }} open document requests</div>
+            @endif
         </div>
-        @endunless
     </div>
 
     {{-- Charts --}}
@@ -270,32 +281,109 @@
         </figure>
 
         @if(!$isFaculty && count($c['byProgram']) > 0)
-        <figure class="compliance-chart">
-            <figcaption>Completion by program</figcaption>
-            <div class="compliance-chart__canvas"><canvas id="complianceProgram" data-compliance-chart="program" data-chart="{{ json_encode($programPayload) }}" role="img" aria-label="Completion percent by program, in catalog order"></canvas></div>
+        <figure class="compliance-chart compliance-chart--wide">
+            <figcaption>Program comparison <span class="compliance-chart__sub">Share of required files · dashed line = {{ $target }}% target</span></figcaption>
+            <div class="compliance-chart__canvas" style="height: {{ count($c['byProgram']) * 44 + 72 }}px"><canvas id="complianceProgram" data-compliance-chart="program" data-chart="{{ json_encode($programPayload) }}" role="img" aria-label="Per program, share of required files on time, late, not yet due and missing, with the {{ $target }} percent target"></canvas></div>
             <details class="compliance-chart__table">
                 <summary>View as table</summary>
-                <table class="data-table"><thead><tr><th scope="col">Program</th><th scope="col">Submitted</th><th scope="col">Required</th><th scope="col">Completion</th></tr></thead><tbody>
-                    @foreach($c['byProgram'] as $p)<tr><th scope="row">{{ $p['program'] }}</th><td>{{ $p['submitted'] }}</td><td>{{ $p['required'] }}</td><td>{{ $p['rate'] }}%</td></tr>@endforeach
+                <table class="data-table"><thead><tr><th scope="col">Program</th><th scope="col">Completion</th><th scope="col">Gap to {{ $target }}%</th>@foreach($statusLabels as $label)<th scope="col">{{ $label }}</th>@endforeach<th scope="col">Required</th></tr></thead><tbody>
+                    @foreach($c['byProgram'] as $p)<tr><th scope="row">{{ $p['program'] }}</th><td>{{ $p['rate'] }}%</td><td class="{{ $p['gap'] >= 0 ? 'compliance-gap is-met' : 'compliance-gap' }}">{{ $p['gap'] >= 0 ? 'Met' : $p['gap'].' pts' }}</td>@foreach(array_keys($statusLabels) as $key)<td>{{ $p['shares'][$key] }}% <span class="compliance-muted">({{ $p['counts'][$key] }})</span></td>@endforeach<td>{{ $p['required'] }}</td></tr>@endforeach
                 </tbody></table>
             </details>
         </figure>
         @endif
 
         <figure class="compliance-chart">
-            <figcaption>When files arrive (vs. deadline)</figcaption>
+            <figcaption>This year vs last year <span class="compliance-chart__sub">Completion % per section, {{ $f['semester'] }} Semester</span></figcaption>
+            @if(array_filter($trendPayload['current'], fn ($v) => $v !== null) !== [])
+            <div class="compliance-chart__canvas compliance-chart__canvas--short"><canvas id="complianceYear" data-compliance-chart="year" data-chart="{{ json_encode($trendPayload + ['currentLabel' => 'S.Y. '.$f['school_year'].'–'.($f['school_year'] + 1)]) }}" role="img" aria-label="Completion percent for Prelims, Midterms, Finals and TG and LB, this school year against last school year"></canvas></div>
+            <details class="compliance-chart__table">
+                <summary>View as table</summary>
+                <table class="data-table"><thead><tr><th scope="col">Section</th><th scope="col">S.Y. {{ $f['school_year'] }}–{{ $f['school_year'] + 1 }}</th><th scope="col">{{ $trendPayload['previousLabel'] ?? 'Last year' }}</th></tr></thead><tbody>
+                    @foreach($trendPayload['labels'] as $i => $label)<tr><th scope="row">{{ $label }}</th><td>{{ $trendPayload['current'][$i] === null ? '—' : $trendPayload['current'][$i].'%' }}</td><td>{{ ($trendPayload['previous'][$i] ?? null) === null ? '—' : $trendPayload['previous'][$i].'%' }}</td></tr>@endforeach
+                </tbody></table>
+            </details>
+            @if($trendPayload['previous'] === null)<p class="compliance-chart__note">No finalized loads last school year, so only this year is shown.</p>@endif
+            @else
+            <p class="compliance-chart__empty">No required files this term yet.</p>
+            @endif
+        </figure>
+
+        @if(!$isFaculty)
+        <figure class="compliance-chart">
+            <figcaption>Progress this semester <span class="compliance-chart__sub">Completion % at the end of each day</span></figcaption>
+            @if(count($progressPayload['values']) >= 2)
+            <div class="compliance-chart__canvas compliance-chart__canvas--short"><canvas id="complianceProgress" data-compliance-chart="progress" data-chart="{{ json_encode($progressPayload) }}" role="img" aria-label="Daily completion percent this semester"></canvas></div>
+            <details class="compliance-chart__table">
+                <summary>View as table</summary>
+                <table class="data-table"><tbody>@foreach($progressPayload['labels'] as $i => $label)<tr><th scope="row">{{ $label }}</th><td>{{ $progressPayload['values'][$i] }}%</td></tr>@endforeach</tbody></table>
+            </details>
+            @else
+            <p class="compliance-chart__empty">A snapshot is saved every night at 11:50 PM. The line appears after two days of snapshots.</p>
+            @endif
+        </figure>
+        @endif
+
+        <figure class="compliance-chart">
+            <figcaption>When files arrive <span class="compliance-chart__sub">% of submitted files, by days before or after the deadline</span></figcaption>
             @if($c['timing']['total'] > 0)
-            <div class="compliance-chart__canvas"><canvas id="complianceTiming" data-compliance-chart="timing" data-chart="{{ json_encode($timingPayload) }}" role="img" aria-label="Submitted files grouped by how early or late they arrived"></canvas></div>
+            <div class="compliance-chart__canvas compliance-chart__canvas--short"><canvas id="complianceTiming" data-compliance-chart="timing" data-chart="{{ json_encode($timingPayload) }}" role="img" aria-label="Share of submitted files by how early or late they arrived"></canvas></div>
             <details class="compliance-chart__table">
                 <summary>View as table</summary>
                 <table class="data-table"><tbody>
-                    @foreach($c['timing']['labels'] as $i => $label)<tr><th scope="row">{{ $label }}</th><td>{{ $c['timing']['values'][$i] }}</td></tr>@endforeach
+                    @foreach($c['timing']['labels'] as $i => $label)<tr><th scope="row">{{ $label }}</th><td>{{ $c['timing']['shares'][$i] }}%</td><td>{{ $c['timing']['values'][$i] }} files</td></tr>@endforeach
                 </tbody></table>
             </details>
             @else
             <p class="compliance-chart__empty">Set deadlines on the Submission Board to see how early files arrive.</p>
             @endif
         </figure>
+
+        <figure class="compliance-chart">
+            <figcaption>How long overdue <span class="compliance-chart__sub">% of missing files, by days past the deadline</span></figcaption>
+            @if($c['aging']['total'] > 0)
+            <div class="compliance-chart__canvas compliance-chart__canvas--short"><canvas id="complianceAging" data-compliance-chart="aging" data-chart="{{ json_encode($agingPayload) }}" role="img" aria-label="Share of overdue files by days past the deadline"></canvas></div>
+            <details class="compliance-chart__table">
+                <summary>View as table</summary>
+                <table class="data-table"><tbody>
+                    @foreach($c['aging']['labels'] as $i => $label)<tr><th scope="row">{{ $label }}</th><td>{{ $c['aging']['shares'][$i] }}%</td><td>{{ $c['aging']['values'][$i] }} files</td></tr>@endforeach
+                </tbody></table>
+            </details>
+            @else
+            <p class="compliance-chart__empty">Nothing overdue{{ $c['aging']['noDeadline'] ? ' with a deadline set' : '' }}.</p>
+            @endif
+        </figure>
+
+        @if($heat['rows'] !== [])
+        <figure class="compliance-chart compliance-chart--wide">
+            <figcaption>Completion by subject <span class="compliance-chart__sub">% of required files submitted · darker = more complete</span></figcaption>
+            <div class="compliance-heat__wrap">
+            <table class="compliance-heat">
+                <thead>
+                    <tr><th scope="col" rowspan="2" class="compliance-heat__course">Subject</th>@foreach($heat['groups'] as $group => $span)<th scope="colgroup" colspan="{{ $span }}">{{ $group }}</th>@endforeach</tr>
+                    <tr>@foreach($heat['columns'] as $label)<th scope="col">{{ $label }}</th>@endforeach</tr>
+                </thead>
+                <tbody>
+                @foreach($heat['rows'] as $row)
+                    <tr>
+                        <th scope="row" class="compliance-heat__course"><b>{{ $row['course'] }}</b>@if($row['title'])<span>{{ $row['title'] }}</span>@endif</th>
+                        @foreach($row['cells'] as $cell)
+                            @if($cell === null)
+                                <td class="is-na"><span class="sr-only">Not required</span></td>
+                            @elseif($cell['notDue'])
+                                <td class="is-notdue" title="Not yet due · 0 of {{ $cell['required'] }}">Not due</td>
+                            @else
+                                <td class="{{ $cell['rate'] === 0 ? 'is-zero' : '' }}" style="--heat: {{ (int) round($cell['rate'] * 0.5) }}%" title="{{ $cell['submitted'] }} of {{ $cell['required'] }} submitted">{{ $cell['rate'] }}%</td>
+                            @endif
+                        @endforeach
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+            </div>
+            <p class="compliance-chart__note">Blank = not required for that subject (LB only for subjects with lab units).</p>
+        </figure>
+        @endif
     </div>
     @endif
 

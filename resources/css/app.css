@@ -14501,10 +14501,34 @@ td > .email-status { margin-left: 0; }
 .compliance-delta { font-weight: 700; }
 .compliance-delta.is-up { color: var(--site-primary); }
 .compliance-delta.is-down { color: var(--site-danger); }
-.compliance-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1rem; padding: 0 1rem 1rem; }
-.compliance-chart { margin: 0; padding: 0.75rem; border: 1px solid var(--site-border); background: var(--site-surface); }
+.compliance-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(20rem, calc(50% - 0.7rem))), 1fr)); gap: 1.25rem; padding: 0.25rem 1rem 1.25rem; }
+.compliance-chart { margin: 0; padding: 1rem 1.1rem; border: 1px solid var(--site-border); background: var(--site-surface); min-width: 0; }
 .compliance-chart--wide { grid-column: 1 / -1; }
-.compliance-chart figcaption { margin-bottom: 0.5rem; font-weight: 700; color: var(--site-heading); }
+.compliance-chart figcaption { margin-bottom: 0.85rem; font-weight: 700; color: var(--site-heading); }
+.compliance-chart__sub { display: block; margin-top: 0.15rem; font-size: 0.75rem; font-weight: 400; color: var(--site-muted); }
+.compliance-chart__note { margin: 0.5rem 0 0; font-size: 0.75rem; color: var(--site-muted); }
+.compliance-chart__canvas--short { height: 13rem; }
+.compliance-kpis--rates .analytics-metric__value { font-variant-numeric: tabular-nums; }
+.compliance-delta-line { margin-top: 0.3rem; font-size: 0.72rem; color: var(--site-muted); }
+.compliance-delta-line .compliance-delta { font-weight: 600; }
+.compliance-gap { color: var(--site-danger); white-space: nowrap; }
+.compliance-gap.is-met { color: var(--site-primary); }
+.compliance-muted { color: var(--site-muted); font-size: 0.75rem; }
+.compliance-heat__wrap { overflow: auto; max-height: 30rem; border: 1px solid var(--site-border); }
+.compliance-heat { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.compliance-heat th, .compliance-heat td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--site-border); text-align: center; white-space: nowrap; }
+.compliance-heat thead th { position: sticky; top: 0; z-index: 1; background: var(--site-surface-subtle); color: var(--site-heading); font-weight: 600; font-size: 0.72rem; }
+.compliance-heat thead tr:nth-child(2) th { top: 1.9rem; }
+.compliance-heat th[scope="colgroup"] { border-left: 1px solid var(--site-border); }
+.compliance-heat__course { position: sticky; left: 0; z-index: 2; background: var(--site-surface); text-align: left !important; min-width: 11rem; max-width: 16rem; }
+.compliance-heat thead .compliance-heat__course { z-index: 3; background: var(--site-surface-subtle); }
+.compliance-heat__course b { display: block; color: var(--site-heading); font-weight: 600; }
+.compliance-heat__course span { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--site-muted); font-size: 0.72rem; }
+.compliance-heat td { min-width: 3.6rem; color: var(--site-text); background: color-mix(in srgb, var(--site-primary) var(--heat, 0%), var(--site-surface)); }
+.compliance-heat td.is-zero { color: var(--site-danger); font-weight: 600; background: var(--site-surface); }
+.compliance-heat td.is-notdue { color: var(--site-muted); font-size: 0.7rem; background: var(--site-surface-subtle); }
+.compliance-heat td.is-na { background: var(--site-surface); }
+.compliance-heat tbody tr:hover th, .compliance-heat tbody tr:hover td.is-na { background: var(--site-surface-subtle); }
 .compliance-chart__canvas { position: relative; height: 16rem; }
 .compliance-chart__table { margin-top: 0.5rem; font-size: 0.8rem; }
 .compliance-chart__table summary { cursor: pointer; color: var(--site-primary); font-weight: 600; }

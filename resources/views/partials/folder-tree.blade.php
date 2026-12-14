@@ -8,7 +8,7 @@
     $canUpload = in_array($role, ['faculty', 'coordinator', 'dean']);
     $documentViewer = auth()->user();
     $browseMode = request('browse', 'folder');
-    if (!in_array($browseMode, ['folder', 'recent', 'favorites'], true)) {
+    if (!in_array($browseMode, ['folder', 'recent', 'favorites', 'shared'], true)) {
         $browseMode = 'folder';
     }
 @endphp
@@ -209,7 +209,7 @@
             }
         }
 
-        $showScopedDocuments = in_array($browseMode, ['recent', 'favorites'], true);
+        $showScopedDocuments = in_array($browseMode, ['recent', 'favorites', 'shared'], true);
         // Old folder links (?folder=) open the board on that folder's semester, term and cell.
         $boardFocus = $showBoard && isset($currentFolder) && $currentFolder
             ? app(\App\Services\SubmissionBoardService::class)->focusFor($currentFolder, $breadcrumbs ?? [])
@@ -217,17 +217,21 @@
         $board = $showBoard
             ? app(\App\Services\SubmissionBoardService::class)->build($documentViewer, $activeTab, $selectedCategory, $boardFocus['semester'] ?? request('sem'), $role)
             : null;
-        $scopedDocuments = $browseMode === 'favorites'
-            ? collect($favoriteDocuments ?? [])->filter()
-            : collect($recentDocuments ?? [])->filter();
+        $scopedDocuments = match ($browseMode) {
+            'favorites' => collect($favoriteDocuments ?? [])->filter(),
+            'shared' => app(\App\Services\DocumentShareService::class)->sharedWith(auth()->user()),
+            default => collect($recentDocuments ?? [])->filter(),
+        };
+        $scopedHeading = ['favorites' => 'Favorite documents', 'shared' => 'Shared with me'][$browseMode] ?? 'Recent files';
+        $scopedNote = ['favorites' => ' · Your starred files across folders and categories', 'shared' => ' · Files other people shared with you (view and download)'][$browseMode] ?? '';
     @endphp
 
     @if($showScopedDocuments)
-        <section class="doc-current-files" aria-label="{{ $browseMode === 'favorites' ? 'Favorite documents' : 'Recent documents' }}">
+        <section class="doc-current-files" aria-label="{{ $scopedHeading }}">
             <div class="doc-folder-head">
                 <div>
-                    <h2>{{ $browseMode === 'favorites' ? 'Favorite documents' : 'Recent files' }}</h2>
-                    <p>{{ $scopedDocuments->count() }} {{ $scopedDocuments->count() === 1 ? 'document' : 'documents' }}{{ $browseMode === 'favorites' ? ' · Your starred files across folders and categories' : '' }}</p>
+                    <h2>{{ $scopedHeading }}</h2>
+                    <p>{{ $scopedDocuments->count() }} {{ $scopedDocuments->count() === 1 ? 'document' : 'documents' }}{{ $scopedNote }}</p>
                 </div>
             </div>
             @include('partials.documents-list-table', [

@@ -143,6 +143,13 @@ if (document.querySelector('[data-compliance-chart]')) {
     });
 }
 
+// Document row "More" menu and Share access dialog (Documents tables)
+if (document.querySelector('[data-doc-menu], #docShareDialog')) {
+    import('./document-actions.js').catch(err => {
+        console.error('Failed to load document actions:', err);
+    });
+}
+
 // "?" help bubbles (any page; partials/ui/help.blade.php)
 if (document.querySelector('[data-help]')) {
     import('./help-tip.js').catch(err => {

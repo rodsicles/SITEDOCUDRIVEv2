@@ -58,7 +58,7 @@ class CustomFoldersUiTest extends TestCase
             ->assertOk()
             ->assertSee('doc-type-badge', false)
             ->assertSee('Research Proposal')
-            ->assertSeeInOrder(['>View<', '>Download<', '>Versions<', '>Rename<', '>Delete<'], false)
+            ->assertSeeInOrder(['>View<', 'data-doc-menu-toggle', '>Download<', '>Edit<', '>Versions<', '>Share access<', '>Move to Recycle Bin<'], false)
             ->assertSee('id="docVersionsModal"', false)
             ->assertSee(route('faculty.delete-document', $document->document_id), false)
             ->assertDontSee('This folder and subfolders');

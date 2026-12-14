@@ -17,8 +17,12 @@
     $canMove = \Illuminate\Support\Facades\Route::has($routePrefix . '.documents.move');
     // Custom folders use a cleaner row: type badge + text actions (View, Download, Versions, Rename, Delete).
     $cleanActions = $cleanActions ?? false;
+    $shareService = app(\App\Services\DocumentShareService::class);
 @endphp
 
+@once
+    @include('partials.document-share-dialog')
+@endonce
 <div class="documents-list-table-wrap">
 <table class="data-table data-table--responsive" id="documentsListTable">
     <thead>
@@ -37,6 +41,7 @@
             $canDelete = $user->isDeanOrSecretary() || (int) $document->uploaded_by === (int) $user->id;
             $canCopy   = $document->canView($user);
             $isFavorited = $canFavorite && $document->isFavoritedBy($user->id);
+            $canShare = $shareService->canShare($document, $user);
             $sizeBytes = (int) ($document->file_size ?? 0);
             $sizeLabel = $sizeBytes >= 1048576
                 ? number_format($sizeBytes / 1048576, 1).' MB'
@@ -92,30 +97,12 @@
             <td data-label="Uploaded by">{{ $document->uploader ? ($document->uploader->employee->full_name ?? $document->uploader->username) : 'Unknown' }}</td>
             <td data-label="Date">{{ optional($document->created_at)->format('M j, Y') }}</td>
             <td data-label="Actions" class="doc-action-cell">
-                <div class="doc-text-actions" role="group" aria-label="Actions for {{ $document->document_title }}">
-                    <a href="{{ route($routePrefix . '.view-document', $document->document_id) }}" class="doc-text-action" target="_blank" rel="noopener noreferrer">View</a>
-                    <a href="{{ route($routePrefix . '.download-document', $document->document_id) }}" class="doc-text-action">Download</a>
-                    <button type="button" class="doc-text-action" data-doc-versions='@json($versionData)' aria-haspopup="dialog">Versions</button>
-                    @if($canRename)
-                    <button type="button" class="doc-text-action" onclick="openRenameDocumentModal({{ $document->document_id }}, @js($document->document_title))">Rename</button>
-                    @endif
-                    @if($canDelete)
-                    <form id="delete-doc-{{ $document->document_id }}" action="{{ route($routePrefix . '.delete-document', $document->document_id) }}" method="POST" class="m-0 inline-flex">
-                        @csrf @method('DELETE')
-                        <button type="button" class="doc-text-action doc-text-action--danger" title="Move to Recycle Bin" onclick="confirmDelete({{ $document->document_id }})">Delete</button>
-                    </form>
-                    @endif
-                    @if($canFavorite)
-                    <button type="button"
-                            class="doc-text-action doc-text-action--icon doc-favorite-btn {{ $isFavorited ? 'is-favorited' : '' }}"
-                            title="{{ $isFavorited ? 'Remove from favorites' : 'Add to favorites' }}"
-                            aria-label="{{ $isFavorited ? 'Unfavorite' : 'Favorite' }} {{ $document->document_title }}"
-                            data-favorite-url="{{ route($favoriteRoute, $document->document_id) }}"
-                            data-favorited="{{ $isFavorited ? '1' : '0' }}">
-                        <i class="{{ $isFavorited ? 'fas' : 'far' }} fa-star" aria-hidden="true"></i>
-                    </button>
-                    @endif
-                </div>
+                @include('partials.document-row-actions', [
+                    'versionData' => $versionData,
+                    'canCopy' => false,
+                    'canMove' => false,
+                    'canForceDelete' => false,
+                ])
             </td>
         </tr>
         @else
@@ -135,56 +122,12 @@
             <td data-label="Uploaded by">{{ $document->uploader ? ($document->uploader->employee->full_name ?? $document->uploader->username) : 'Unknown' }}</td>
             <td data-label="Date">{{ optional($document->created_at)->format('M j, Y') }}</td>
             <td data-label="Actions" class="doc-action-cell">
-                <div class="doc-action-btns archive-row-actions" role="group" aria-label="Document actions">
-                    @if($canFavorite)
-                    <button type="button"
-                            class="btn btn-sm border-0 archive-row-actions__btn doc-favorite-btn {{ $isFavorited ? 'is-favorited' : '' }}"
-                            title="{{ $isFavorited ? 'Remove from favorites' : 'Add to favorites' }}"
-                            aria-label="{{ $isFavorited ? 'Unfavorite' : 'Favorite' }} {{ $document->document_title }}"
-                            data-favorite-url="{{ route($favoriteRoute, $document->document_id) }}"
-                            data-favorited="{{ $isFavorited ? '1' : '0' }}">
-                        <i class="{{ $isFavorited ? 'fas' : 'far' }} fa-star" aria-hidden="true"></i>
-                    </button>
-                    @endif
-                    <a href="{{ route($routePrefix . '.view-document', $document->document_id) }}"
-                       class="btn btn-sm btn-primary border-0"
-                       target="_blank"
-                       rel="noopener noreferrer">
-                        View
-                    </a>
-                    <a href="{{ route($routePrefix . '.download-document', $document->document_id) }}" class="doc-inline-action" title="Download" aria-label="Download {{ $document->document_title }}">
-                        <i class="fas fa-download" aria-hidden="true"></i>
-                    </a>
-                    @if($canRename)
-                    <button type="button" class="doc-inline-action" title="Rename" aria-label="Rename {{ $document->document_title }}" onclick="openRenameDocumentModal({{ $document->document_id }}, @js($document->document_title))">
-                        <i class="fas fa-pen" aria-hidden="true"></i>
-                    </button>
-                    @endif
-                    @if($canCopy)
-                    <button type="button" class="doc-inline-action" title="Copy" aria-label="Copy {{ $document->document_title }}" onclick="openCopyDocumentModal({{ $document->document_id }}, @js(route($routePrefix.'.documents.copy', $document->document_id)))">
-                        <i class="fas fa-copy" aria-hidden="true"></i>
-                    </button>
-                    @endif
-                    @if($canMove)
-                    <button type="button" class="doc-inline-action" title="Move" aria-label="Move {{ $document->document_title }}" onclick="openMoveDocumentModal({{ $document->document_id }})">
-                        <i class="fas fa-folder-open" aria-hidden="true"></i>
-                    </button>
-                    @endif
-                    @if($canDelete)
-                    <form id="delete-doc-{{ $document->document_id }}" action="{{ route($routePrefix . '.delete-document', $document->document_id) }}" method="POST" class="m-0 inline-flex">
-                        @csrf @method('DELETE')
-                        <button type="button" class="doc-inline-action doc-inline-action--danger" title="Move to Recycle Bin" aria-label="Move {{ $document->document_title }} to Recycle Bin" onclick="confirmDelete({{ $document->document_id }})">
-                            <i class="fas fa-recycle" aria-hidden="true"></i>
-                        </button>
-                    </form>
-                    @endif
-                    @if($user->isDean())
-                    <form id="permanent-delete-doc-{{ $document->document_id }}" action="{{ route('dean.documents.force-delete', $document->document_id) }}" method="POST" class="m-0 inline-flex">
-                        @csrf @method('DELETE')
-                        <button type="button" class="doc-inline-action doc-inline-action--danger" title="Permanently delete" aria-label="Permanently delete {{ $document->document_title }}" data-impact-url="{{ route('dean.documents.delete-impact', $document->document_id) }}" onclick="confirmPermanentDocument({{ $document->document_id }}, this)"><i class="fas fa-trash-alt" aria-hidden="true"></i></button>
-                    </form>
-                    @endif
-                </div>
+                @include('partials.document-row-actions', [
+                    'canCopy' => $canCopy,
+                    'canMove' => $canMove,
+                    'canForceDelete' => $user->isDean(),
+                    'versionData' => null,
+                ])
             </td>
         </tr>
         @endif
@@ -197,7 +140,7 @@
                     @else
                     <p class="docs-empty-state__title">{{ $isScopedList ? 'No files in this scope' : 'No documents in this view' }}</p>
                     @if($isScopedList)
-                        <p class="docs-empty-state__text">{{ request('browse') === 'favorites' ? 'Star a file in a folder to pin it here.' : 'Open a document to see it in Recent.' }}</p>
+                        <p class="docs-empty-state__text">{{ ['favorites' => 'Star a file in a folder to pin it here.', 'shared' => 'Files other people share with you will appear here.'][request('browse')] ?? 'Open a document to see it in Recent.' }}</p>
                     @elseif($hasListFilters)
                         <p class="docs-empty-state__text">Nothing matches your current filters or search.</p>
                         <a href="{{ route($docsListRoute, array_filter(['tab' => request('tab', 'accreditation'), 'folder' => request('folder')])) }}"

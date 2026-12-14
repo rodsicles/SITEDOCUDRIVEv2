@@ -83,6 +83,8 @@ Guided upload destination step (`partials/document-upload-dialog.blade.php`): vi
 
 The shared document scope bar labels its starred-file link **Favorite documents**, with a star icon and count (including zero). Reuse the existing `browse=favorites` view rather than adding a duplicate sidebar item or separate favorites page. Its heading explains that favorites span folders and categories; existing access checks still apply.
 
+File row actions use one pattern everywhere (`partials/document-row-actions.blade.php`): a square ☆ button (subtle surface, border, gold when favorited), a solid `--site-primary` **View**, and a white bordered **More ▾** that turns light green with a primary border and ▴ while open. The menu (`.doc-menu__list`, position: fixed so table scroll never clips it, opens upward near the bottom) is a white card with a small uppercase **FILE** label, items with muted icons, a divider, and danger-coloured Move to Recycle Bin / Delete permanently. Do not add separate icon buttons to rows; add an item to the menu. The **Share access** dialog (`dialog.ui-dialog.doc-share-dialog`, 560px, full screen on phones, pinned near the top so it does not jump) uses square program chips, a role select + search row, a fixed-height checklist, and removable access tags.
+
 Login: split identity / sign-in. School branding stays in the identity panel; “Employee portal” in the header. Do not restyle login unless the user asked.
 
 Profile: `profile-panel` tabs (details / password), not the old uneven password grid. File: `resources/views/profile/edit.blade.php`.

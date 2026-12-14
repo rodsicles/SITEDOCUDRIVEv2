@@ -11,19 +11,25 @@ class EmailBindingController extends Controller
 {
     public function __construct(private readonly EmailBindingService $binding) {}
 
-    /** Signed link from the confirmation email; works whether or not the user is signed in. */
-    public function verify(Request $request, User $user, string $hash)
+    /** Link from the confirmation email; works whether or not the user is signed in. */
+    public function verify(Request $request, int $user, int $expires, string $hash)
     {
-        $confirmed = $user->status === 'Active' && $this->binding->confirm($user, $hash);
-        $signedIn = auth()->check();
-        $target = $signedIn ? redirect()->route('profile.edit') : redirect()->route('login');
-        if ($confirmed) {
-            return $target->with('success', 'Email confirmed. You will now receive SITE DocuDrive notifications at this address.');
-        }
+        $account = User::find($user);
+        $result = $account && $account->status === 'Active'
+            ? $this->binding->confirm($account, $expires, $hash)
+            : EmailBindingService::INVALID;
 
-        $message = 'This confirmation link no longer matches the email on the account. Request a new link from your profile.';
+        return match ($result) {
+            EmailBindingService::CONFIRMED => $this->finish(true, 'Email confirmed. You will now receive SITE DocuDrive notifications at this address.'),
+            EmailBindingService::EXPIRED => $this->finish(false, 'This confirmation link has expired. Use "Resend confirmation link" on your profile to get a new one.'),
+            default => $this->finish(false, 'This confirmation link is not valid for the email currently on the account. Use "Resend confirmation link" on your profile to get a new one.'),
+        };
+    }
 
-        return $signedIn ? $target->with('error', $message) : $target->withErrors(['email' => $message]);
+    /** Old-format links (before the fix) cannot be verified any more. */
+    public function outdated()
+    {
+        return $this->finish(false, 'This confirmation link is out of date. Use "Resend confirmation link" on your profile and open the newest email.');
     }
 
     public function resend(Request $request)
@@ -46,5 +52,17 @@ class EmailBindingController extends Controller
         $this->binding->snooze($request->user());
 
         return $request->expectsJson() ? response()->json(['ok' => true]) : back();
+    }
+
+    /** Signed in → profile (shows the badge). Signed out → login with the message. */
+    private function finish(bool $ok, string $message)
+    {
+        if (auth()->check()) {
+            return redirect()->route('profile.edit')->with($ok ? 'success' : 'error', $message);
+        }
+
+        return $ok
+            ? redirect()->route('login')->with('success', $message)
+            : redirect()->route('login')->withErrors(['email' => $message]);
     }
 }

@@ -15,7 +15,6 @@ use App\Services\EmailNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class EmailNotificationsTest extends TestCase
@@ -47,23 +46,26 @@ class EmailNotificationsTest extends TestCase
         Mail::assertSent(EmailConfirmationMail::class, fn ($mail) => $mail->hasTo('new@example.com'));
     }
 
-    public function test_signed_link_confirms_only_the_current_email(): void
+    public function test_confirmation_link_confirms_only_the_current_email(): void
     {
+        $binding = app(\App\Services\EmailBindingService::class);
         $faculty = $this->fixture('faculty');
         $faculty->forceFill(['email' => 'me@example.com'])->save();
-        $url = app(\App\Services\EmailBindingService::class)->confirmationUrl($faculty);
-        $stale = url(URL::temporarySignedRoute('email-binding.verify', now()->addHour(), ['user' => $faculty->id, 'hash' => sha1('other@example.com')], absolute: false));
-        // Relative signatures survive a scheme/host change (Cloud proxy).
-        $this->assertStringStartsWith('http', $url);
-        $this->get(str_replace('http://', 'https://', $url))->assertRedirect(route('login'));
-        $faculty->forceFill(['email_verified_at' => null])->save();
+        $future = now()->addHour()->getTimestamp();
+        $forOther = route('email-binding.verify', ['user' => $faculty->id, 'expires' => $future, 'hash' => $binding->codeFor($faculty->id, $future, 'other@example.com')]);
+        $past = now()->subMinute()->getTimestamp();
+        $expired = route('email-binding.verify', ['user' => $faculty->id, 'expires' => $past, 'hash' => $binding->codeFor($faculty->id, $past, 'me@example.com')]);
+        $tampered = route('email-binding.verify', ['user' => $faculty->id, 'expires' => $future + 999, 'hash' => $binding->codeFor($faculty->id, $future, 'me@example.com')]);
 
-        $this->get($stale)->assertRedirect(route('login'));
+        foreach ([$forOther, $expired, $tampered, url('/email/confirm/'.$faculty->id.'/oldformat?expires=1&signature=x')] as $bad) {
+            $this->get($bad)->assertRedirect(route('login'))->assertSessionHasErrors('email');
+        }
         $this->assertSame('pending', $faculty->fresh()->emailStatus());
 
-        $this->get($url)->assertRedirect(route('login'));
+        // Works over https regardless of what scheme generated it (Cloud proxy), signed in or out.
+        $url = $binding->confirmationUrl($faculty);
+        $this->actingAs($faculty)->get(str_replace('http://', 'https://', $url))->assertRedirect(route('profile.edit'));
         $this->assertSame('linked', $faculty->fresh()->emailStatus());
-        $this->get(route('email-binding.verify', ['user' => $faculty->id, 'hash' => sha1('me@example.com')]))->assertForbidden();
     }
 
     public function test_notifications_are_emailed_only_to_confirmed_active_addresses(): void

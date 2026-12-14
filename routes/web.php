@@ -51,9 +51,14 @@ Route::post('/password/forgot', [ForgotPasswordController::class, 'submit'])
 
 // Email binding confirmation (signed link from the email; no sign-in needed) and
 // one-time email password-reset links for accounts with a confirmed email.
-Route::get('/email/confirm/{user}/{hash}', [\App\Http\Controllers\EmailBindingController::class, 'verify'])
-    ->middleware(['signed:relative', 'throttle:10,1'])
+Route::get('/email/confirm/{user}/{expires}/{hash}', [\App\Http\Controllers\EmailBindingController::class, 'verify'])
+    ->whereNumber(['user', 'expires'])
+    ->middleware('throttle:10,1')
     ->name('email-binding.verify');
+// Links emailed before 2026-12-15 used a URL signature that Cloud's proxy rejected.
+Route::get('/email/confirm/{user}/{hash}', [\App\Http\Controllers\EmailBindingController::class, 'outdated'])
+    ->middleware('throttle:10,1')
+    ->name('email-binding.outdated');
 Route::get('/password/reset/{token}', [ForgotPasswordController::class, 'showReset'])
     ->middleware('throttle:20,1')
     ->name('password.email-reset.show');

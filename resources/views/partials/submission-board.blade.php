@@ -274,6 +274,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const card = el('article', 'sboard-file');
         card.append(el('h4', 'sboard-file__title', file.title));
         card.append(el('p', 'sboard-file__meta', file.meta));
+        if (file.request) card.append(el('p', 'sboard-file__request', file.request));
         if (file.status) card.append(el('span', 'sboard-pill sboard-pill--' + file.status.tone, file.status.label));
         const actions = el('div', 'sboard-file__actions');
         actions.append(link('View', file.viewUrl, 'btn btn-primary btn-sm'));

@@ -87,6 +87,38 @@ class SubmissionDeadlinesTest extends TestCase
         Mail::assertQueued(SystemNotificationMail::class, fn ($mail) => $mail->hasTo('fac@example.com'));
     }
 
+    public function test_files_owed_through_an_open_request_are_not_reminded_twice_and_show_request_status_on_the_board(): void
+    {
+        $year = SchoolYear::active();
+        $faculty = $this->user('faculty');
+        $dean = $this->user('dean');
+        [$first, $second] = $this->load($faculty, $year);
+        $deadline = SubmissionDeadline::create(['school_year_id' => $year->id, 'semester' => '1st', 'item' => 'tg', 'due_at' => now()->addDays(3)]);
+        $leaf = $this->tgLeaf($year, $first->code);
+        $request = \App\Models\DocumentRequest::create([
+            'requested_by' => $dean->id, 'title' => 'TG follow-up', 'document_type' => 'pdf', 'request_category' => 'teaching_guide',
+            'course_id' => $first->id, 'destination_folder_id' => $leaf->folder_id, 'school_year_id' => $year->id, 'semester' => '1st',
+        ]);
+        $recipient = \App\Models\DocumentRequestRecipient::create(['document_request_id' => $request->id, 'user_id' => $faculty->id, 'status' => 'pending']);
+
+        $service = app(SubmissionDeadlineService::class);
+        // The general reminder skips the course the request already covers; the full list (Dean summary) keeps it.
+        $this->assertSame([strtoupper($second->code)], $service->missingFor($deadline->fresh('schoolYear'), skipRequested: true)[$faculty->id]['missing']);
+        $this->assertSame([strtoupper($first->code), strtoupper($second->code)], $service->missingFor($deadline->fresh('schoolYear'))[$faculty->id]['missing']);
+
+        // A closed request no longer counts.
+        $request->update(['status' => 'cancelled']);
+        $this->assertCount(2, $service->missingFor($deadline->fresh('schoolYear'), skipRequested: true)[$faculty->id]['missing']);
+
+        // The submitted file shows the request status on the board panel.
+        $document = Document::create(['uploaded_by' => $faculty->id, 'folder_id' => $leaf->folder_id, 'document_title' => 'TG', 'file_path' => 'tg.pdf', 'document_type' => 'pdf', 'category' => 'Teaching Guides']);
+        $request->update(['status' => 'open']);
+        $recipient->update(['status' => 'approved', 'submitted_document_id' => $document->document_id]);
+        $label = (new \ReflectionMethod(\App\Services\SubmissionBoardService::class, 'requestLabel'))
+            ->invoke(app(\App\Services\SubmissionBoardService::class), $document->fresh('requestSubmissions.request.requester.employee'));
+        $this->assertSame('Requested by '.$dean->employee->full_name.' · Approved', $label);
+    }
+
     public function test_lab_manual_is_required_only_for_courses_with_lab_units(): void
     {
         $year = SchoolYear::active();

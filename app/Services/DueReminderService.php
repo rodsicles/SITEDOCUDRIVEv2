@@ -96,7 +96,7 @@ class DueReminderService
         $count = 0;
         foreach (SubmissionDeadline::with('schoolYear')->whereDate('due_at', $date)->get() as $deadline) {
             $label = $service->label($deadline);
-            foreach ($service->missingFor($deadline) as $entry) {
+            foreach ($service->missingFor($deadline, skipRequested: true) as $entry) {
                 $count += (int) $this->remind(SubmissionDeadlineService::REMINDER_TYPE, $deadline->id, $entry['user'], $days,
                     'Reminder: '.$label.' ('.$service->termLabel($deadline).') is due '.$this->when($days).' ('.$deadline->due_at->format('M d, Y g:i A').'). Still missing: '.implode(', ', $entry['missing']).'.',
                     $label.' due '.$this->when($days),

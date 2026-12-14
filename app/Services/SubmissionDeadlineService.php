@@ -107,9 +107,11 @@ class SubmissionDeadlineService
 
     /**
      * Faculty still missing files for this deadline.
+     * $skipRequested: leave out files the person already owes through an open Document Request for
+     * the same course folder (the request sends its own reminders), so nobody is reminded twice.
      * @return array<int, array{user: User, missing: list<string>}> keyed by user id
      */
-    public function missingFor(SubmissionDeadline $deadline): array
+    public function missingFor(SubmissionDeadline $deadline, bool $skipRequested = false): array
     {
         $schoolYear = $deadline->schoolYear;
         if (!$schoolYear) {
@@ -171,13 +173,25 @@ class SubmissionDeadlineService
             ->map(fn ($d) => $folders[$d->folder_id].'|'.$d->uploaded_by)
             ->flip();
 
+        // "slug|user_id" pairs already covered by an open request (pending or changes requested).
+        $requested = !$skipRequested || $folders->isEmpty() ? collect() : \App\Models\DocumentRequestRecipient::query()
+            ->whereIn('user_id', array_keys($required))
+            ->whereIn('status', ['pending', 'changes_requested'])
+            ->whereHas('request', fn ($q) => $q->where('status', 'open')->whereIn('destination_folder_id', $folders->keys()))
+            ->with('request:id,destination_folder_id')
+            ->get()
+            ->map(fn ($r) => $folders[$r->request->destination_folder_id].'|'.$r->user_id)
+            ->flip();
+
         $missing = [];
         foreach ($required as $userId => $codes) {
             foreach ($codes as $code => $display) {
                 foreach ($suffixes as $suffix) {
                     $done = $uploaded->has("{$prefix}-subject-{$code}-{$suffix}|{$userId}")
                         || $uploaded->has("{$prefix}-course-{$code}-{$suffix}|{$userId}");
-                    if (!$done) {
+                    $viaRequest = $requested->has("{$prefix}-subject-{$code}-{$suffix}|{$userId}")
+                        || $requested->has("{$prefix}-course-{$code}-{$suffix}|{$userId}");
+                    if (!$done && !$viaRequest) {
                         $missing[$userId][] = $display.($isTg ? '' : ' '.strtoupper(substr($suffix, -3)));
                     }
                 }

@@ -245,7 +245,7 @@ class SubmissionBoardService
             ->whereIn('folder_id', $folderIds)
             ->onlyApprovedShareable()
             ->visibleTo($viewer)
-            ->with(['uploader.employee', 'teachingGuide', 'examQuestionnaire', 'versions'])
+            ->with(['uploader.employee', 'teachingGuide', 'examQuestionnaire', 'versions', 'requestSubmissions.request.requester.employee'])
             ->orderByDesc('created_at')
             ->get();
 
@@ -268,6 +268,29 @@ class SubmissionBoardService
         return $documents->groupBy('folder_id');
     }
 
+    /**
+     * "Requested by … · Approved" when this file answered a Document Request, so the request
+     * status shows beside the board's review status instead of looking like a second record.
+     */
+    private function requestLabel(Document $document): ?string
+    {
+        $recipient = $document->requestSubmissions->sortByDesc('updated_at')->first();
+        $request = $recipient?->request;
+        if (!$request) {
+            return null;
+        }
+        $status = match ($recipient->status) {
+            'approved' => 'Approved',
+            'changes_requested' => 'Changes requested',
+            'exempt' => 'Exempt',
+            'pending' => 'Pending',
+            default => 'Submitted, awaiting approval',
+        };
+        $by = $request->requester?->employee?->full_name ?? $request->requester?->username ?? 'requester';
+
+        return 'Requested by '.$by.($request->status === 'cancelled' ? ' (cancelled)' : '').' · '.$status;
+    }
+
     private function fileEntry(Document $document, User $viewer, string $role): array
     {
         $submission = $document->teachingGuide ?? $document->examQuestionnaire;
@@ -281,6 +304,7 @@ class SubmissionBoardService
             'title' => $document->document_title ?: $document->original_filename,
             'filename' => $document->original_filename,
             'meta' => 'Uploaded by '.$name($document->uploader).' · '.$document->created_at?->format('M d, Y').' · '.$this->size($document->file_size).' · v'.$version,
+            'request' => $this->requestLabel($document),
             'status' => $status ? ['key' => $status['key'], 'label' => $status['label'].($status['open'] ? ' · '.$status['detail'] : ''), 'tone' => $document->getAttribute('board_state')] : null,
             'viewUrl' => route($role.'.view-document', $document->document_id),
             'downloadUrl' => route($role.'.download-document', $document->document_id),

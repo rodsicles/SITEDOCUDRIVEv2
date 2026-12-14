@@ -14392,6 +14392,7 @@ dialog.ui-dialog.ui-dialog--versions { width: min(36rem, calc(100vw - 32px)); }
 .sboard-file { border: 1px solid var(--site-border); padding: 0.75rem; }
 .sboard-file__title { margin: 0; font-size: 0.85rem; font-weight: 700; color: var(--site-heading); overflow-wrap: anywhere; }
 .sboard-file__meta { margin: 0.2rem 0 0.45rem; font-size: 0.72rem; color: var(--site-muted); }
+.sboard-file__request { margin: -0.25rem 0 0.45rem; padding: 0.15rem 0.4rem; border-left: 3px solid var(--site-info); background: var(--site-surface-subtle); font-size: 0.72rem; font-weight: 600; color: var(--site-text); }
 .sboard-file__actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
 .sboard-versions { list-style: none; margin: 0.6rem 0 0; padding: 0; border-top: 1px solid var(--site-border); }
 .sboard-versions[hidden] { display: none; }
@@ -14563,3 +14564,4 @@ td > .email-status { margin-left: 0; }
 .compliance-names__name { display: block; font-weight: 600; color: var(--site-heading); font-size: 0.85rem; }
 .compliance-names__meta { display: block; font-size: 0.72rem; color: var(--site-muted); }
 .compliance-names__none { font-size: 0.8rem; color: var(--site-muted); }
+.request-board-hint { display: block; margin-top: 0.35rem; padding: 0.35rem 0.5rem; border-left: 3px solid var(--site-info); background: var(--site-surface-subtle); font-size: 0.75rem; color: var(--site-text); }

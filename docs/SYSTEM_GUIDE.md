@@ -312,6 +312,8 @@ Remaining archive (still in tree): old lime `AGENTDESIGN.md`; `MD FOLDERS/UI_COL
 
 ## Change history
 
+- **2026-12-15 | uncommitted:** Task lists (Faculty My Tasks, Coordinator tasks, Dean Task Management) show the task title as an underlined button that opens a **Task details** dialog (`partials/task-title-button`, `partials/task-details-dialog`, `resources/js/task-details.js`) with the full title and description (line breaks kept), status/overdue/locked badges, assigned by/to, due date, late-submission rule, created date and attachment links (existing authorized download route). Text is set with textContent; the dialog is rendered outside `.content-card` so the card's child margin rule does not shift it. Checks: new `TaskDetailsDialogTest` (2), full local suite, `npm run build`; dialog checked in a browser on the local app.
+
 - **2026-12-15 | uncommitted:** Share access now also emails newly added people ("Document shared with you", their own view link); nothing is emailed on removal or an unchanged save. No migration. Checks: `DocumentShareTest` (6 tests, mail faked), full local suite (197 passed, 1 skipped).
 
 - **2026-12-15 | uncommitted:** Share access for every uploader (Faculty included) to any active employee across programs, Coordinators and the Dean's office; new **Shared Files** system category (migration `2026_12_17_000001_create_shared_files_category`, must run on deploy); **Shared with me** list; file rows redesigned to ☆ · View · More menu. Checks: new `DocumentShareTest` (5 tests), updated `CustomFoldersUiTest`, full local suite (196 passed, 1 skipped), `npm run build`; menu, share dialog (load, filter, select all in program, save, Esc) checked in a browser on the local app at desktop and phone width.

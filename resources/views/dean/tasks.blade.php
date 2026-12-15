@@ -31,7 +31,7 @@
             <tbody>
                 @forelse($tasks as $task)
                 <tr>
-                    <td><strong>{{ $task->task_title }}</strong></td>
+                    <td>@include('partials.task-title-button', ['task' => $task])</td>
                     <td>{{ $task->assignedTo->employee->full_name ?? 'N/A' }}</td>
                     <td>
                         {{ $task->due_date ? $task->due_date->format('M d, Y') : 'N/A' }}
@@ -77,4 +77,5 @@
             {{ $tasks->links() }}
         </div>
     </div>
+@include('partials.task-details-dialog')
 @endsection

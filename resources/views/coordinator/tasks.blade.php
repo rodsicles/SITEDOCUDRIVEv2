@@ -30,7 +30,7 @@
             <tbody>
                 @forelse($tasks as $task)
                 <tr>
-                    <td><strong>{{ $task->task_title }}</strong></td>
+                    <td>@include('partials.task-title-button', ['task' => $task])</td>
                     <td>{{ Str::limit($task->task_description, 50) }}</td>
                     <td>{{ $task->assignedBy->employee->full_name ?? $task->assignedBy->username }}</td>
                     <td>
@@ -104,4 +104,5 @@
             {{ $tasks->links() }}
         </div>
     </div>
+@include('partials.task-details-dialog')
 @endsection

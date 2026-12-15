@@ -231,3 +231,5 @@ After CSS or Blade visual changes: `npm run build`, then hard-refresh (Ctrl+F5).
 - [ ] Upload / login / Teacher’s Load constraints untouched unless requested
 - [ ] `npm run build` after CSS/Blade asset changes
 - [ ] Update this file and the system-guide UI section if you change tokens or shared patterns
+
+Task titles in task tables are underlined text buttons (`.task-title-link`, heading colour, primary on hover) that open `dialog.ui-dialog.task-details-dialog` (600px): an uppercase “Task details” eyebrow, the full title, a subtle bordered details grid (label / value; stacks on phones), then Description (pre-wrap, scrolls past 16rem) and Attachments. Render page-level dialogs outside `.content-card`: its `> :not(...)` margin rule overrides `dialog.ui-dialog { margin: auto }` and pins the dialog to the left.

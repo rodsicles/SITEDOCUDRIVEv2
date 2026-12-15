@@ -150,6 +150,13 @@ if (document.querySelector('[data-doc-menu], #docShareDialog')) {
     });
 }
 
+// Task details dialog (My Tasks / Task Management)
+if (document.getElementById('taskDetailsDialog')) {
+    import('./task-details.js').catch(err => {
+        console.error('Failed to load task details:', err);
+    });
+}
+
 // "?" help bubbles (any page; partials/ui/help.blade.php)
 if (document.querySelector('[data-help]')) {
     import('./help-tip.js').catch(err => {

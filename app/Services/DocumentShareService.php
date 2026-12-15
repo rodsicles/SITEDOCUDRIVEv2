@@ -105,13 +105,26 @@ class DocumentShareService
 
             if ($added) {
                 $ownerName = $owner->employee?->full_name ?: ($owner->name ?: $owner->username);
+                $viewUrl = fn (User $recipient) => route($this->routePrefix($recipient).'.view-document', $document->document_id);
                 foreach (User::query()->whereIn('id', $added)->with('role')->get() as $recipient) {
                     Notification::create([
                         'user_id' => $recipient->id,
                         'message' => $ownerName.' shared a file with you: "'.$document->document_title.'".',
-                        'action_url' => route($this->routePrefix($recipient).'.view-document', $document->document_id),
+                        'action_url' => $viewUrl($recipient),
                     ]);
                 }
+                // Email only the newly added people (EmailNotificationService skips inactive or unconfirmed emails
+                // and queues after commit, so a mail problem never undoes the share).
+                app(EmailNotificationService::class)->send(
+                    $added,
+                    'Document shared with you: "'.$document->document_title.'"',
+                    EmailNotificationService::lines(
+                        EmailNotificationService::senderLabel($owner).' shared the document "'.$document->document_title.'" with you.',
+                        'You may view or download it in SITE DocuDrive. You cannot edit, move or delete it.',
+                    ),
+                    null,
+                    $viewUrl,
+                );
             }
             if ($added || $removed) {
                 DashboardLog::create([

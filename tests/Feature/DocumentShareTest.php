@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\SystemNotificationMail;
 use App\Models\DashboardLog;
 use App\Models\Document;
 use App\Models\Employee;
@@ -12,6 +13,7 @@ use App\Models\User;
 use App\Services\FolderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class DocumentShareTest extends TestCase
@@ -137,6 +139,45 @@ class DocumentShareTest extends TestCase
         $this->actingAs($owner)->putJson(route('documents.share.update', $doc->document_id), ['user_ids' => [$inactive->id]])->assertUnprocessable();
         $this->actingAs($owner)->putJson(route('documents.share.update', $doc->document_id), ['user_ids' => [$owner->id]])->assertUnprocessable();
         $this->assertSame(0, $doc->recipients()->count());
+    }
+
+    public function test_newly_added_people_get_one_email_with_their_own_link(): void
+    {
+        Mail::fake();
+        config(['mail.notifications_enabled' => true]);
+        $owner = $this->user('faculty');
+        $cpe = $this->person(Role::FACULTY, 'cpemail', 'BSCpE');
+        $coordinator = $this->person(Role::COORDINATOR, 'coordmail', 'BLIS');
+        $noEmail = $this->person(Role::FACULTY, 'nomail', 'BSIT');
+        $cpe->forceFill(['email' => 'cpe@example.com', 'email_verified_at' => now()])->save();
+        $coordinator->forceFill(['email' => 'coord@example.com', 'email_verified_at' => now()])->save();
+        $noEmail->forceFill(['email' => 'unconfirmed@example.com', 'email_verified_at' => null])->save();
+        $doc = $this->file($owner);
+
+        $this->actingAs($owner)->putJson(route('documents.share.update', $doc->document_id), ['user_ids' => [$cpe->id, $coordinator->id, $noEmail->id]])
+            ->assertOk()->assertJsonPath('message', 'Access saved. 3 people have access. New people were notified.');
+
+        Mail::assertQueued(SystemNotificationMail::class, 2);
+        Mail::assertQueued(SystemNotificationMail::class, fn ($mail) => $mail->hasTo('cpe@example.com')
+            && $mail->heading === 'Document shared with you: "Seminar Notes"'
+            && str_contains($mail->body, 'Robert Johnson shared the document "Seminar Notes" with you.')
+            && str_contains($mail->body, 'You cannot edit, move or delete it.')
+            && str_ends_with($mail->actionUrl, '/faculty/documents/'.$doc->document_id.'/view'));
+        Mail::assertQueued(SystemNotificationMail::class, fn ($mail) => $mail->hasTo('coord@example.com')
+            && str_ends_with($mail->actionUrl, '/coordinator/documents/'.$doc->document_id.'/view'));
+        Mail::assertNotQueued(SystemNotificationMail::class, fn ($mail) => $mail->hasTo('unconfirmed@example.com'));
+
+        // Saving again, or removing someone, sends nothing new.
+        $this->putJson(route('documents.share.update', $doc->document_id), ['user_ids' => [$cpe->id, $coordinator->id, $noEmail->id]])
+            ->assertOk()->assertJsonPath('message', 'Access saved. 3 people have access.');
+        $this->putJson(route('documents.share.update', $doc->document_id), ['user_ids' => [$cpe->id]])->assertOk();
+        Mail::assertQueued(SystemNotificationMail::class, 2);
+
+        // Email switched off: still shared and notified in the app, but no email.
+        config(['mail.notifications_enabled' => false]);
+        $this->putJson(route('documents.share.update', $doc->document_id), ['user_ids' => [$cpe->id, $coordinator->id]])->assertOk()->assertJsonPath('added', 1);
+        Mail::assertQueued(SystemNotificationMail::class, 2);
+        $this->assertTrue($doc->fresh()->canView($coordinator));
     }
 
     public function test_guests_cannot_use_share_endpoints(): void

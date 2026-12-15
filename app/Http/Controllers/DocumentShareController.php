@@ -40,7 +40,7 @@ class DocumentShareController extends Controller
         return response()->json($result + [
             'message' => $result['total'] === 0
                 ? 'Only you can see this file now.'
-                : 'Access saved. '.$result['total'].' '.($result['total'] === 1 ? 'person has' : 'people have').' access.',
+                : 'Access saved. '.$result['total'].' '.($result['total'] === 1 ? 'person has' : 'people have').' access.'.($result['added'] > 0 ? ' New people were notified.' : ''),
         ]);
     }
 }
